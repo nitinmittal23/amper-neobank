@@ -165,7 +165,9 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
       </header>
 
       <main className="mx-auto max-w-6xl px-5 py-8">
-        {!auth.ready ? null : !signedIn ? (
+        {!auth.ready || (userId && !signedIn) ? (
+          <Loading />
+        ) : !signedIn ? (
           <SignIn auth={auth} notify={notify} />
         ) : (
           <Home account={account!} sandbox={sandbox} run={run} openModal={setModal} />
@@ -180,6 +182,15 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
         </>
       )}
       {toast && <Toast message={toast.message} tone={toast.tone} onDone={() => setToast(null)} />}
+    </div>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 text-zinc-400">
+      <span className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-900" />
+      <p className="text-sm">Loading Amper…</p>
     </div>
   );
 }
