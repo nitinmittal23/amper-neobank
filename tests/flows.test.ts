@@ -4,6 +4,7 @@ import { convert } from "@/services/convert";
 import { getBalances } from "@/services/balances";
 import { handleEvent } from "@/services/events";
 import { createUser, getOrCreateDepositInstructions } from "@/services/users";
+import { depositInstructions } from "@/db/schema";
 import { testDb } from "./helpers";
 
 async function approvedUser() {
@@ -21,6 +22,13 @@ describe("core flows", () => {
     const db = await testDb();
     const user = await createUser(db, { email: "new@example.com", name: "New" });
     await expect(getOrCreateDepositInstructions(db, user.id, "AED")).rejects.toThrow(/KYC/);
+  });
+
+  it("opens AED, USD and EUR bank details as soon as KYC is approved, once each", async () => {
+    const { db, user } = await approvedUser();
+    await Promise.all([1, 2, 3].map(() => getOrCreateDepositInstructions(db, user.id, "AED")));
+    const rows = await db.select().from(depositInstructions);
+    expect(rows.filter((r) => r.userId === user.id).map((r) => r.currency).sort()).toEqual(["AED", "EUR", "USD"]);
   });
 
   it("issues AED bank details and a USDC address", async () => {

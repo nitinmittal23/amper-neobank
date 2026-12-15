@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { depositInstructions, users } from "@/db/schema";
 import type { DB } from "@/db/types";
 import { ensureAccount, userAccount } from "@/lib/ledger";
@@ -57,8 +57,9 @@ export async function getOrCreateDepositInstructions(db: DB, userId: string, cur
         providerRef: user.walletAddress,
         details: { network: "base-sepolia", address: user.walletAddress, note: "Your Privy wallet (testnet)" },
       })
+      .onConflictDoNothing()
       .returning();
-    return row;
+    return row ?? existingFor(db, userId, currency);
   }
   const { ramp } = getProviders();
   const { providerRef, details } = await ramp.createDepositInstructions({
@@ -68,6 +69,28 @@ export async function getOrCreateDepositInstructions(db: DB, userId: string, cur
   const [row] = await db
     .insert(depositInstructions)
     .values({ userId, currency, provider: ramp.name, providerRef, details })
+    .onConflictDoNothing()
     .returning();
+  // A concurrent request may have opened it first; return the stored one.
+  return row ?? existingFor(db, userId, currency);
+}
+
+async function existingFor(db: DB, userId: string, currency: Currency) {
+  const [row] = await db
+    .select()
+    .from(depositInstructions)
+    .where(and(eq(depositInstructions.userId, userId), eq(depositInstructions.currency, currency)));
   return row;
+}
+
+const FIAT_RAILS: Currency[] = ["AED", "USD", "EUR"];
+
+/**
+ * Every verified user gets bank details for all three fiat rails at once, so
+ * "Add money" never asks them to open accounts one by one. Safe to call again.
+ */
+export async function openAllBankAccounts(db: DB, userId: string) {
+  const user = await getUser(db, userId);
+  if (!user || user.kycStatus !== "approved") return [];
+  return Promise.all(FIAT_RAILS.map((c) => getOrCreateDepositInstructions(db, userId, c)));
 }

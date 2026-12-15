@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "deposit_instructions_user_currency" ON "deposit_instructions" USING btree ("user_id","currency");

@@ -842,7 +842,7 @@ function AddMoneyModal({
   const wallet = account.user.walletAddress;
 
   return (
-    <Modal open={open} onClose={onClose} title={tab === "bank" ? "Add money" : "Receive crypto"} subtitle="By bank transfer or from any crypto wallet">
+    <Modal open={open} onClose={onClose} title={tab === "bank" ? "Your bank details" : "Receive crypto"} subtitle="One account, with local details in every currency">
       <Segmented
         value={tab}
         onChange={setTab}
@@ -870,8 +870,11 @@ function AddMoneyModal({
             ))}
           </div>
 
+          <p className="mt-4 px-1 text-xs text-zinc-500">
+            {RAILS[currency]} Send from any bank account in your name.
+          </p>
           {details ? (
-            <div className="mt-4 rounded-2xl border border-white/[0.06] bg-white/[0.03] px-4 py-1">
+            <div className="mt-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] px-4 py-1">
               <div className="divide-y divide-white/[0.06]">
                 {Object.entries(details.details)
                   .filter(([k]) => k !== "note")
@@ -882,18 +885,10 @@ function AddMoneyModal({
               </div>
             </div>
           ) : (
-            <Button
-              variant="secondary"
-              className="mt-4 w-full py-3"
-              busy={busy}
-              onClick={async () => {
-                setBusy(true);
-                await run(() => api(`/api/users/${account.user.id}/deposit-instructions`, { currency }), `${currency} account opened`);
-                setBusy(false);
-              }}
-            >
-              Open {CURRENCY_META[currency].name} account
-            </Button>
+            <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.03] py-8 text-sm text-zinc-500">
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-600 border-t-zinc-200" />
+              Preparing your {currency} details…
+            </div>
           )}
 
           {sandbox && details && (
@@ -962,6 +957,12 @@ function AddMoneyModal({
     </Modal>
   );
 }
+
+const RAILS: Record<(typeof FIAT)[number], string> = {
+  AED: "Local UAE transfer to your Amper IBAN, usually instant.",
+  USD: "ACH or wire to your US account, 1 to 3 business days.",
+  EUR: "SEPA or SEPA Instant to your European IBAN.",
+};
 
 function labelFor(key: string) {
   return (

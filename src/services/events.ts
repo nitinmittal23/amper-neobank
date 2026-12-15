@@ -4,7 +4,7 @@ import type { DB } from "@/db/types";
 import { InsufficientFundsError, placeHold, postEntry, releaseHold, settleHold, systemAccount, userAccount } from "@/lib/ledger";
 import { toMinor, type Currency } from "@/lib/money";
 import type { NormalizedEvent } from "@/providers/types";
-import { getUserByCustomerId } from "./users";
+import { getUserByCustomerId, openAllBankAccounts } from "./users";
 
 /** Card amounts arrive in USD cents; cards spend from USDC (6 decimals) at 1:1. */
 const centsToUsdcMinor = (cents: bigint) => cents * 10_000n;
@@ -68,6 +68,7 @@ async function apply(db: DB, provider: string, event: NormalizedEvent): Promise<
     case "kyc.approved": {
       const user = await userForCustomer(db, event.data.customerId);
       await db.update(users).set({ kycStatus: "approved" }).where(eq(users.id, user.id));
+      await openAllBankAccounts(db, user.id);
       return { status: "processed" };
     }
 

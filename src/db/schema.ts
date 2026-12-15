@@ -93,15 +93,19 @@ export const providerEvents = pgTable(
 );
 
 /** Bank details (fiat) or deposit addresses (crypto) issued to a user. */
-export const depositInstructions = pgTable("deposit_instructions", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  userId: uuid("user_id").notNull().references(() => users.id),
-  currency: text("currency").notNull(),
-  provider: text("provider").notNull(),
-  providerRef: text("provider_ref").notNull(),
-  details: jsonb("details").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const depositInstructions = pgTable(
+  "deposit_instructions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    currency: text("currency").notNull(),
+    provider: text("provider").notNull(),
+    providerRef: text("provider_ref").notNull(),
+    details: jsonb("details").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("deposit_instructions_user_currency").on(t.userId, t.currency)],
+);
 
 export const cards = pgTable("cards", {
   id: uuid("id").primaryKey().defaultRandom(),
