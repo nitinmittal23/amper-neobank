@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { handle } from "@/lib/http";
+import { authorize } from "@/lib/privy";
 import { CURRENCY_CODES, toMinor } from "@/lib/money";
 import { convert } from "@/services/convert";
 
@@ -10,6 +11,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   return handle(async () => {
     const { id } = await ctx.params;
     const { from, to, amount } = body.parse(await req.json());
-    return convert(getDb(), { userId: id, from, to, amount: toMinor(amount, from) });
+    const db = getDb();
+    await authorize(db, req, id);
+    return convert(db, { userId: id, from, to, amount: toMinor(amount, from) });
   });
 }

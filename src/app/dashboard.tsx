@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
+import { PRIVY_ENABLED, useAuth, type Auth as AuthState } from "./auth";
 import { APP_NAME, TAGLINE } from "@/lib/brand";
 
 type Balance = { currency: string; ledger: string; held: string; available: string };
@@ -16,22 +17,12 @@ type Auth = { authId: string; providerCardId: string; amountCents: string };
 
 const CURRENCIES = ["AED", "USD", "EUR", "USDC", "EURC"];
 
-const USER_KEY = "amper:userId";
-const USER_EVENT = "amper:user-changed";
-const readUserId = () => localStorage.getItem(USER_KEY);
-const subscribeUserId = (cb: () => void) => {
-  window.addEventListener(USER_EVENT, cb);
-  window.addEventListener("storage", cb);
-  return () => {
-    window.removeEventListener(USER_EVENT, cb);
-    window.removeEventListener("storage", cb);
-  };
-};
+let authHeaders: () => Promise<Record<string, string>> = async () => ({});
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method: body ? "POST" : "GET",
-    headers: body ? { "content-type": "application/json" } : undefined,
+    headers: { ...(await authHeaders()), ...(body ? { "content-type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json();
@@ -46,7 +37,11 @@ const ghost = "rounded-lg border border-black/15 dark:border-white/20 px-3 py-2 
 const input = "rounded-lg border border-black/15 dark:border-white/20 bg-transparent px-3 py-2 text-sm";
 
 export function Dashboard({ sandbox }: { sandbox: boolean }) {
-  const userId = useSyncExternalStore(subscribeUserId, readUserId, () => null);
+  const auth = useAuth();
+  const { userId } = auth;
+  useEffect(() => {
+    authHeaders = auth.headers;
+  }, [auth.headers]);
   const [account, setAccount] = useState<Account | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -65,12 +60,6 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
   }, [userId, version]);
 
   const refresh = async () => setVersion((v) => v + 1);
-  const setUserId = (id: string | null) => {
-    if (id) localStorage.setItem(USER_KEY, id);
-    else localStorage.removeItem(USER_KEY);
-    window.dispatchEvent(new Event(USER_EVENT));
-  };
-
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     setError(null);
     setNotice(null);
@@ -83,12 +72,11 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
     }
   };
 
+  if (!auth.ready) return <Shell>{null}</Shell>;
   if (!userId || !account) {
     return (
       <Shell>
-        <SignUp
-          onCreated={(id) => setUserId(id)}
-        />
+        <SignUp auth={auth} />
         {error && <p className="text-sm text-red-600">{error}</p>}
       </Shell>
     );
@@ -103,8 +91,8 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
       right={
         <button
           className="text-sm opacity-60 hover:opacity-100"
-          onClick={() => {
-            setUserId(null);
+          onClick={async () => {
+            await auth.logout();
             setAccount(null);
           }}
         >
@@ -184,31 +172,44 @@ function Shell({ children, right }: { children: React.ReactNode; right?: React.R
   );
 }
 
-function SignUp({ onCreated }: { onCreated: (id: string) => void }) {
+function SignUp({ auth }: { auth: AuthState }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  if (auth.userId) return <p className="text-sm opacity-60">Loading your account…</p>;
+
   return (
     <form
       className={`${panel} flex flex-col gap-3 max-w-md`}
       onSubmit={async (e) => {
         e.preventDefault();
+        if (auth.login()) return; // Privy opens its own sign-in
         try {
           const user = await api<{ id: string }>("/api/users", { name, email });
-          onCreated(user.id);
+          auth.setLocalUser(user.id);
         } catch (err) {
           setError((err as Error).message);
         }
       }}
     >
       <h2 className="font-semibold">Open an account</h2>
-      <input className={input} placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} />
-      <input className={input} placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-      <button className={button} disabled={!name || !email}>
-        Create account
-      </button>
+      {PRIVY_ENABLED ? (
+        <>
+          <p className="text-sm opacity-70">Sign in with your email. We create a wallet for you automatically.</p>
+          <button className={button}>Sign in with email</button>
+        </>
+      ) : (
+        <>
+          <input className={input} placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} />
+          <input className={input} placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <button className={button} disabled={!name || !email}>
+            Create account
+          </button>
+          <p className="text-xs opacity-60">Local mode. Add Privy keys to sign in with email.</p>
+        </>
+      )}
       {error && <p className="text-sm text-red-600">{error}</p>}
-      <p className="text-xs opacity-60">Login with Privy replaces this form in the next step.</p>
     </form>
   );
 }

@@ -31,6 +31,20 @@ describe("core flows", () => {
     expect(usdc.details).toHaveProperty("address");
   });
 
+  it("sends stablecoin deposits to the user's Privy wallet when they have one", async () => {
+    const db = await testDb();
+    const user = await createUser(db, {
+      email: "wallet@example.com",
+      name: "Wallet",
+      privyUserId: "did:privy:test",
+      walletAddress: "0x1111111111111111111111111111111111111111",
+    });
+    await handleEvent(db, "due", { id: "evt_kyc_w", type: "kyc.approved", data: { customerId: user.providerCustomerId! } });
+    const usdc = await getOrCreateDepositInstructions(db, user.id, "USDC");
+    expect(usdc.provider).toBe("privy");
+    expect(usdc.details).toMatchObject({ address: "0x1111111111111111111111111111111111111111" });
+  });
+
   it("credits a bank deposit once even if the webhook repeats", async () => {
     const { db, user } = await approvedUser();
     const event = {

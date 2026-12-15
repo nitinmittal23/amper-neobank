@@ -17,6 +17,10 @@ export const users = pgTable("users", {
   /** pending | approved | rejected — mirrors the provider's KYC status. */
   kycStatus: text("kyc_status").notNull().default("pending"),
   providerCustomerId: text("provider_customer_id"),
+  /** Privy user id (did:privy:...) when the user signed in with Privy. */
+  privyUserId: text("privy_user_id").unique(),
+  /** The user's Privy embedded wallet; receives their stablecoin deposits. */
+  walletAddress: text("wallet_address"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

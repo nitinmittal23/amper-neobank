@@ -12,7 +12,7 @@ Fiat & crypto in one account. A sandbox prototype of a hybrid neobank: users hol
 | Database + ledger | Postgres, Drizzle ORM, double-entry ledger in `src/lib/ledger.ts` | |
 | Bank accounts, KYC, ramps | Mock Due (`src/providers/mock/due.ts`) | Due sandbox API |
 | Cards | Mock Lithic (`src/providers/mock/lithic.ts`) | Lithic sandbox API |
-| Login + wallets | Email form | Privy embedded wallets |
+| Login + wallets | Privy email login + embedded wallet on Base Sepolia (falls back to a local form without keys) | |
 
 ## Run it locally
 
@@ -71,4 +71,4 @@ Never commit keys or paste them into chat. Locally they go in `.env.local` (git-
 
 ## Not production
 
-No real auth yet (the user id is kept in the browser), mock FX rates, mock provider data, and no licensing. See the stack research doc for the path to production.
+Without Privy keys there is no real auth (the user id is kept in the browser). Mock FX rates, mock provider data, and no licensing. See the stack research doc for the path to production.

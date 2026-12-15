@@ -2,15 +2,24 @@ import { eq } from "drizzle-orm";
 import { depositInstructions, users } from "@/db/schema";
 import type { DB } from "@/db/types";
 import { ensureAccount, userAccount } from "@/lib/ledger";
-import { CURRENCY_CODES, type Currency } from "@/lib/money";
+import { CURRENCIES, CURRENCY_CODES, type Currency } from "@/lib/money";
 import { getProviders } from "@/providers";
 
-export async function createUser(db: DB, input: { email: string; name: string }) {
+export async function createUser(
+  db: DB,
+  input: { email: string; name: string; privyUserId?: string; walletAddress?: string },
+) {
   const { ramp } = getProviders();
   const { customerId } = await ramp.createCustomer(input);
   const [user] = await db
     .insert(users)
-    .values({ email: input.email.toLowerCase(), name: input.name, providerCustomerId: customerId })
+    .values({
+      email: input.email.toLowerCase(),
+      name: input.name,
+      providerCustomerId: customerId,
+      privyUserId: input.privyUserId,
+      walletAddress: input.walletAddress,
+    })
     .returning();
   for (const currency of CURRENCY_CODES) {
     await ensureAccount(db, userAccount(user.id, currency), currency, user.id);
@@ -37,6 +46,20 @@ export async function getOrCreateDepositInstructions(db: DB, userId: string, cur
     (d) => d.currency === currency,
   );
   if (existing) return existing;
+  if (CURRENCIES[currency].kind === "crypto" && user.walletAddress) {
+    // Stablecoins go straight to the user's own Privy wallet.
+    const [row] = await db
+      .insert(depositInstructions)
+      .values({
+        userId,
+        currency,
+        provider: "privy",
+        providerRef: user.walletAddress,
+        details: { network: "base-sepolia", address: user.walletAddress, note: "Your Privy wallet (testnet)" },
+      })
+      .returning();
+    return row;
+  }
   const { ramp } = getProviders();
   const { providerRef, details } = await ramp.createDepositInstructions({
     customerId: user.providerCustomerId!,
