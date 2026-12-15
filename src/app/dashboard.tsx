@@ -1,6 +1,5 @@
 "use client";
 
-import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PRIVY_ENABLED, useAuth, type Auth as AuthState } from "./auth";
 import {
@@ -1085,12 +1084,6 @@ function AddMoneyModal({
                   <p className="text-sm font-medium">USDC on Base Sepolia</p>
                   <p className="text-xs text-zinc-500">Credited after 2 confirmations, about 4 seconds</p>
                 </div>
-              </div>
-              <div className="mt-3 flex flex-col items-center rounded-2xl border border-white/[0.06] bg-white/[0.03] p-5">
-                <div className="rounded-2xl bg-white p-3">
-                  <QRCodeSVG value={wallet} size={168} level="M" marginSize={0} aria-label="QR code of your deposit address" />
-                </div>
-                <p className="mt-3 text-xs text-zinc-500">Scan with any wallet app to send USDC on Base Sepolia</p>
               </div>
               <div className="mt-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] px-4 py-1">
                 <CopyRow label="Your deposit address" value={wallet} />
