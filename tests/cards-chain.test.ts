@@ -26,6 +26,8 @@ function fakeChain(head: bigint, logs: { block: bigint; to: string; value: bigin
       return head;
     },
     async getLogs({ fromBlock, toBlock, args }) {
+      // Like the public Base Sepolia RPC: at most 200 blocks per call.
+      if (toBlock - fromBlock + 1n > 200n) throw new Error("eth_getLogs is limited to a 200 range");
       const wanted = new Set(args.to.map((a: Address) => a.toLowerCase()));
       return logs
         .filter((l) => l.block >= fromBlock && l.block <= toBlock && wanted.has(l.to.toLowerCase()))
@@ -67,13 +69,13 @@ describe("onchain USDC deposits", () => {
 
   it("scans a bounded number of blocks per call and catches up over later calls", async () => {
     const { db, user, deposit: WALLET } = await setup();
-    // Cursor far behind: deposit 1,500 blocks after the cursor, head 4,000 blocks ahead.
+    // Cursor at block 1,000, head 2,000 blocks ahead, deposit at 1,300. Each RPC call covers 200 blocks.
     await syncUsdcDeposits(db, fakeChain(1_002n, []));
-    const chain = fakeChain(5_002n, [{ block: 2_500n, to: WALLET, value: 9_000_000n, hash: "0xeee" }]);
+    const chain = fakeChain(3_002n, [{ block: 1_300n, to: WALLET, value: 9_000_000n, hash: "0xeee" }]);
     const first = await syncUsdcDeposits(db, chain, 1);
-    expect(first).toMatchObject({ credited: 0, scannedTo: 2_000n, caughtUp: false });
+    expect(first).toMatchObject({ credited: 0, scannedTo: 1_200n, caughtUp: false });
     const second = await syncUsdcDeposits(db, chain, 1);
-    expect(second).toMatchObject({ credited: 1, scannedTo: 3_000n, caughtUp: false });
+    expect(second).toMatchObject({ credited: 1, scannedTo: 1_400n, caughtUp: false });
     expect((await syncUsdcDeposits(db, chain)).caughtUp).toBe(true);
     expect((await usdc(db, user.id)).available).toBe("9.000000");
   });

@@ -7,15 +7,15 @@ import { fromMinor } from "@/lib/money";
 import { handleEvent } from "./events";
 
 const CURSOR_ID = "base-sepolia:usdc";
-/** Public RPCs cap log ranges; stay well under. */
-const MAX_RANGE = 1_000n;
+/** Blocks per eth_getLogs call. The public Base Sepolia RPC rejects ranges over 200 blocks. */
+const MAX_RANGE = BigInt(process.env.CHAIN_LOG_RANGE ?? 200);
 /** On first run, look back about an hour (Base makes a block every 2 seconds). */
 const FIRST_RUN_LOOKBACK = 1_800n;
 /**
  * Most RPC calls one sync makes. The dashboard polls often, so a single request should stay
  * quick; if the cursor is far behind, the next calls carry on from where this one stopped.
  */
-const MAX_CHUNKS_PER_CALL = 5;
+const MAX_CHUNKS_PER_CALL = 10;
 
 /** The subset of a viem public client the watcher needs, so tests can fake it. */
 export type ChainReader = {
