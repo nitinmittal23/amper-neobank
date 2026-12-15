@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { desc, eq, inArray } from "drizzle-orm";
 import { cards, cardTransactions } from "@/db/schema";
 import type { DB } from "@/db/types";
-import { releaseHold } from "@/lib/ledger";
+import { holdsInGroup, releaseHoldGroup } from "@/lib/ledger";
+import { fromMinor, type Currency } from "@/lib/money";
 import { getProviders } from "@/providers";
 import { handleEvent } from "./events";
+import { cardGroup } from "./spend";
 import { getUser } from "./users";
 
 export async function issueCard(db: DB, userId: string) {
@@ -42,7 +44,7 @@ async function ownedCard(db: DB, userId: string, cardId: string) {
 
 /**
  * A sandbox purchase. Amper approves or declines against the ledger (holding
- * the funds), then sends the authorization to the issuer. If the issuer
+ * the funds across balances in the user's spend order), then sends the authorization to the issuer. If the issuer
  * declines, the hold is released.
  */
 export async function simulatePurchase(
@@ -78,7 +80,7 @@ export async function simulatePurchase(
       merchant: input.merchant,
     });
     if (!res.approved) {
-      await releaseHold(db, `card-auth:${authId}`);
+      await releaseHoldGroup(db, cardGroup(authId));
       const [declined] = await db
         .update(cardTransactions)
         .set({ status: "declined", declineReason: res.result.toLowerCase(), providerTxId: res.providerTxId, updatedAt: new Date() })
@@ -86,14 +88,19 @@ export async function simulatePurchase(
         .returning();
       return declined;
     }
+    const legs = (await holdsInGroup(db, cardGroup(authId))).map((h) => ({
+      currency: h.currency,
+      amount: fromMinor(h.amount, h.currency as Currency),
+      usdCents: (h.usdCents ?? 0n).toString(),
+    }));
     const [approved] = await db
       .update(cardTransactions)
-      .set({ providerTxId: res.providerTxId, updatedAt: new Date() })
+      .set({ providerTxId: res.providerTxId, legs, updatedAt: new Date() })
       .where(eq(cardTransactions.id, row.id))
       .returning();
     return approved;
   } catch (err) {
-    await releaseHold(db, `card-auth:${authId}`);
+    await releaseHoldGroup(db, cardGroup(authId));
     await db
       .update(cardTransactions)
       .set({ status: "declined", declineReason: "issuer_error", updatedAt: new Date() })

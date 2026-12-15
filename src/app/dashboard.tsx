@@ -36,6 +36,7 @@ type CardTx = {
   amountCents: string;
   status: "pending" | "settled" | "voided" | "declined";
   declineReason: string | null;
+  legs: { currency: string; amount: string; usdCents: string }[] | null;
   createdAt: string;
 };
 type ActivityItem = {
@@ -47,7 +48,7 @@ type ActivityItem = {
   legs: { amount: string; currency: string }[];
 };
 type Account = {
-  user: { id: string; name: string; email: string; kycStatus: string; providerCustomerId: string; walletAddress: string | null };
+  user: { id: string; name: string; email: string; kycStatus: string; providerCustomerId: string; walletAddress: string | null; depositAddress: string | null; spendOrder: string[] };
   balances: Balance[];
   depositInstructions: Instructions[];
   cards: Card[];
@@ -102,7 +103,7 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
   const notify: Notify = useCallback((message, tone = "success") => setToast({ message, tone }), []);
 
   // Watch the chain for USDC deposits while the app is open.
-  const wallet = account?.user.walletAddress;
+  const wallet = account?.user.depositAddress;
   useEffect(() => {
     if (!wallet) return;
     const tick = async () => {
@@ -169,15 +170,16 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
                 Sandbox
               </span>
             )}
-            {acct.user.walletAddress && (
+            {acct.user.depositAddress && (
               <a
-                href={`${EXPLORER}/address/${acct.user.walletAddress}`}
+                title="Your Amper deposit address"
+                href={`${EXPLORER}/address/${acct.user.depositAddress}`}
                 target="_blank"
                 rel="noreferrer"
                 className="hidden items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] py-1 pl-1 pr-3 font-mono text-xs text-zinc-300 hover:border-white/20 sm:inline-flex"
               >
                 <span className="h-5 w-5 rounded-full bg-gradient-to-br from-violet-400 via-fuchsia-400 to-sky-400" />
-                {shortAddress(acct.user.walletAddress)}
+                {shortAddress(acct.user.depositAddress)}
               </a>
             )}
             <button
@@ -549,7 +551,7 @@ function GetCard({ account, run, kycApproved }: { account: Account; run: Run; ky
         <AmperCard last4="0000" name="Reserved for you" />
       </div>
       <h3 className="relative mt-6 text-lg font-semibold tracking-tight">Your Amper card</h3>
-      <p className="relative mt-1 text-sm text-zinc-500">A virtual Visa that spends your USDC balance anywhere.</p>
+      <p className="relative mt-1 text-sm text-zinc-500">A virtual Visa that spends from all your balances, anywhere.</p>
       <Button
         variant="accent"
         className="relative mt-5"
@@ -578,7 +580,10 @@ function CardView({ account, sandbox, run, openModal }: { account: Account; sand
         <GetCard account={account} run={run} kycApproved={kycApproved} />
       </div>
     );
-  const usdc = account.balances.find((b) => b.currency === "USDC");
+  const spendable = account.balances.reduce(
+    (s, b) => s + (Number(b.ledger) > 0 ? (Number(b.available) / Number(b.ledger)) * Number(b.usdValue) : 0),
+    0,
+  );
   const spent = account.cardTransactions.filter((t) => t.status === "settled").reduce((s, t) => s + Number(t.amountCents) / 100, 0);
   const pending = account.cardTransactions.filter((t) => t.status === "pending").reduce((s, t) => s + Number(t.amountCents) / 100, 0);
   const cardOnly = { ...account, activity: [] };
@@ -591,7 +596,7 @@ function CardView({ account, sandbox, run, openModal }: { account: Account; sand
         </div>
         <div className="grid grid-cols-3 gap-3">
           {[
-            ["Available", money(usdc?.available ?? "0", "USD")],
+            ["Available", money(spendable, "USD")],
             ["Pending", money(pending, "USD")],
             ["Spent", money(spent, "USD")],
           ].map(([l, v]) => (
@@ -606,7 +611,6 @@ function CardView({ account, sandbox, run, openModal }: { account: Account; sand
             {[
               ["Status", <span key="s" className="inline-flex items-center gap-1.5 capitalize text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />{card.status.toLowerCase()}</span>],
               ["Type", "Virtual Visa"],
-              ["Spends from", "USDC balance"],
               ["Issuer", card.provider === "lithic" ? "Lithic sandbox" : "Mock issuer"],
             ].map(([k, v]) => (
               <div key={String(k)} className="flex justify-between">
@@ -621,12 +625,83 @@ function CardView({ account, sandbox, run, openModal }: { account: Account; sand
             </Button>
           )}
         </Panel>
+        <SpendOrder account={account} run={run} />
       </div>
       <Panel flush className="pb-2 lg:col-span-7">
         <h2 className="px-6 pt-6 font-semibold tracking-tight">Card transactions</h2>
         <Feed account={cardOnly} sandbox={sandbox} run={run} empty="No card purchases yet." />
       </Panel>
     </div>
+  );
+}
+
+function SpendOrder({ account, run }: { account: Account; run: Run }) {
+  const saved = account.user.spendOrder;
+  const [order, setOrder] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const dirty = order.join() !== saved.join();
+  const move = (i: number, d: -1 | 1) => {
+    const next = [...order];
+    const j = i + d;
+    if (j < 0 || j >= next.length) return;
+    [next[i], next[j]] = [next[j], next[i]];
+    setOrder(next);
+  };
+  return (
+    <Panel>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="font-semibold tracking-tight">Spend from</h3>
+          <p className="mt-1 text-xs text-zinc-500">Purchases draw from the top first. Balances in other currencies convert at the moment you pay.</p>
+        </div>
+        {dirty && (
+          <Button
+            className="shrink-0 px-4 py-1.5 text-xs"
+            busy={busy}
+            onClick={async () => {
+              setBusy(true);
+              await run(() => api(`/api/users/${account.user.id}/spend-order`, { order }), "Spend order saved");
+              setBusy(false);
+            }}
+          >
+            Save
+          </Button>
+        )}
+      </div>
+      <ol className="mt-4 space-y-2">
+        {order.map((c, i) => {
+          const b = account.balances.find((x) => x.currency === c);
+          return (
+            <li key={c} className="flex items-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
+              <span className="w-4 text-center text-xs text-zinc-600 tabular">{i + 1}</span>
+              <CurrencyBadge currency={c} size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">{c}</p>
+                <p className="text-[11px] text-zinc-500 tabular">{money(b?.available ?? "0", c)} available</p>
+              </div>
+              <div className="flex gap-1">
+                <button
+                  aria-label={`Move ${c} up`}
+                  disabled={i === 0}
+                  onClick={() => move(i, -1)}
+                  className="rounded-full p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-white disabled:opacity-20"
+                >
+                  <ChevronIcon up />
+                </button>
+                <button
+                  aria-label={`Move ${c} down`}
+                  disabled={i === order.length - 1}
+                  onClick={() => move(i, 1)}
+                  className="rounded-full p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-white disabled:opacity-20"
+                >
+                  <ChevronIcon />
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </Panel>
   );
 }
 
@@ -793,6 +868,16 @@ function CardRow({ tx, account, sandbox, run }: { tx: CardTx; account: Account; 
             {tx.status === "voided" && <span>Cancelled · </span>}
             {when(tx.createdAt)}
           </p>
+          {tx.legs && tx.legs.length > 0 && tx.status !== "declined" && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {tx.legs.map((l) => (
+                <span key={l.currency} className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] py-0.5 pl-0.5 pr-2 text-[11px] text-zinc-400 tabular">
+                  <CurrencyBadge currency={l.currency} size="sm" />
+                  {money(l.amount, l.currency)}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <p
           className={cx(
@@ -839,7 +924,7 @@ function AddMoneyModal({
   const [amount, setAmount] = useState("500");
   const [busy, setBusy] = useState(false);
   const details = account.depositInstructions.find((d) => d.currency === currency);
-  const wallet = account.user.walletAddress;
+  const wallet = account.depositInstructions.find((d) => d.currency === "USDC")?.details.address ?? account.user.depositAddress;
 
   return (
     <Modal open={open} onClose={onClose} title={tab === "bank" ? "Your bank details" : "Receive crypto"} subtitle="One account, with local details in every currency">
@@ -928,6 +1013,10 @@ function AddMoneyModal({
               <div className="mt-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] px-4 py-1">
                 <CopyRow label="Your deposit address" value={wallet} />
               </div>
+              <p className="mt-3 flex items-start gap-2 px-1 text-xs text-zinc-500">
+                <ShieldIcon />
+                Held by Amper, like your bank balance. Funds here can only move when you spend, convert or withdraw in Amper.
+              </p>
               <ol className="mt-5 space-y-3 text-sm text-zinc-400">
                 {[
                   <>
@@ -937,7 +1026,7 @@ function AddMoneyModal({
                     </a>
                     .
                   </>,
-                  <>Amper watches the chain and credits your balance automatically.</>,
+                  <>Amper watches the chain and credits your USDC balance automatically.</>,
                   <>Only send USDC on Base. Other tokens or networks won&apos;t be credited.</>,
                 ].map((t, i) => (
                   <li key={i} className="flex gap-3">
@@ -949,7 +1038,7 @@ function AddMoneyModal({
             </>
           ) : (
             <p className="text-sm text-zinc-500">
-              Sign in with Privy to get your own wallet address. In local mode, crypto deposits can only be simulated.
+              Your deposit address appears once your identity is verified.
             </p>
           )}
         </div>
@@ -1183,6 +1272,9 @@ function QrIcon() {
 }
 function ShieldIcon() {
   return <svg {...icon} width={18} height={18}><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z" /><path d="M9 12l2 2 4-4" /></svg>;
+}
+function ChevronIcon({ up }: { up?: boolean }) {
+  return <svg {...icon} width={16} height={16}><path d={up ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} /></svg>;
 }
 function ClockIcon() {
   return <svg {...icon}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;

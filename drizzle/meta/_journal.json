@@ -29,6 +29,13 @@
       "when": 1797325445670,
       "tag": "0003_bank_details_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797327314226,
+      "tag": "0004_custody_and_spend_order",
+      "breakpoints": true
     }
   ]
 }

@@ -4,16 +4,17 @@ import { getBalances } from "@/services/balances";
 import { issueCard, settlePurchase, simulatePurchase, voidPurchase } from "@/services/cards";
 import { syncUsdcDeposits, type ChainReader } from "@/services/chain";
 import { handleEvent } from "@/services/events";
-import { createUser } from "@/services/users";
+import { createUser, getUser } from "@/services/users";
 import { testDb } from "./helpers";
 
-const WALLET = "0x2222222222222222222222222222222222222222";
+const EMBEDDED = "0x2222222222222222222222222222222222222222";
 
 async function setup() {
   const db = await testDb();
-  const user = await createUser(db, { email: "c@example.com", name: "C", walletAddress: WALLET });
-  await handleEvent(db, "due", { id: "kyc", type: "kyc.approved", data: { customerId: user.providerCustomerId! } });
-  return { db, user };
+  const created = await createUser(db, { email: "c@example.com", name: "C", walletAddress: EMBEDDED });
+  await handleEvent(db, "due", { id: "kyc", type: "kyc.approved", data: { customerId: created.providerCustomerId! } });
+  const user = (await getUser(db, created.id))!;
+  return { db, user, deposit: user.depositAddress! };
 }
 
 const usdc = async (db: Awaited<ReturnType<typeof testDb>>, userId: string) =>
@@ -38,12 +39,19 @@ function fakeChain(head: bigint, logs: { block: bigint; to: string; value: bigin
 }
 
 describe("onchain USDC deposits", () => {
-  it("credits confirmed transfers to a user's wallet exactly once", async () => {
-    const { db, user } = await setup();
+  it("gives each verified user an Amper-owned deposit address", async () => {
+    const { user, deposit } = await setup();
+    expect(deposit).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(deposit.toLowerCase()).not.toBe(user.walletAddress!.toLowerCase());
+  });
+
+  it("credits confirmed transfers to the deposit address exactly once, and ignores the user's own wallet", async () => {
+    const { db, user, deposit: WALLET } = await setup();
     const chain = fakeChain(10_000n, [
       { block: 9_990n, to: WALLET, value: 25_000_000n, hash: "0xaaa" },
       { block: 9_999n, to: WALLET, value: 5_000_000n, hash: "0xbbb" }, // not yet 2 confirmations
       { block: 9_991n, to: "0x3333333333333333333333333333333333333333", value: 1n, hash: "0xccc" },
+      { block: 9_992n, to: EMBEDDED, value: 7_000_000n, hash: "0xddd" }, // user-controlled wallet: not ours
     ]);
     expect((await syncUsdcDeposits(db, chain)).credited).toBe(1);
     expect((await usdc(db, user.id)).available).toBe("25.000000");
@@ -82,5 +90,57 @@ describe("card purchases", () => {
     const tv = await simulatePurchase(db, { userId: user.id, cardId: card.id, amountCents: 99_900n, merchant: "TV" });
     expect(tv.status).toBe("declined");
     expect(tv.declineReason).toBe("insufficient_funds");
+  });
+
+  it("splits a purchase across balances in the spend order, all or nothing", async () => {
+    const { db, user } = await setup();
+    await handleEvent(db, "due", {
+      id: "d-usd",
+      type: "deposit.fiat.completed",
+      data: { customerId: user.providerCustomerId!, currency: "USD", amount: "100" },
+    });
+    await handleEvent(db, "chain", {
+      id: "d-usdc",
+      type: "deposit.crypto.confirmed",
+      data: { customerId: user.providerCustomerId!, currency: "USDC", amount: "100", txHash: "0x2" },
+    });
+    const card = await issueCard(db, user.id);
+    const bal = async (c: string) => (await getBalances(db, user.id)).find((b) => b.currency === c)!;
+
+    // Default order is USD, then USDC: $150 takes $100 USD + 50 USDC.
+    const tx = await simulatePurchase(db, { userId: user.id, cardId: card.id, amountCents: 15_000n, merchant: "Noon" });
+    expect(tx.status).toBe("pending");
+    expect(tx.legs).toEqual([
+      { currency: "USD", amount: "100.00", usdCents: "10000" },
+      { currency: "USDC", amount: "50.000000", usdCents: "5000" },
+    ]);
+    expect((await bal("USD")).available).toBe("0.00");
+    expect((await bal("USDC")).available).toBe("50.000000");
+
+    // Too big for everything left: declined, and nothing is locked.
+    const big = await simulatePurchase(db, { userId: user.id, cardId: card.id, amountCents: 6_000n, merchant: "TV" });
+    expect(big.status).toBe("declined");
+    expect((await bal("USDC")).available).toBe("50.000000");
+
+    await settlePurchase(db, { userId: user.id, transactionId: tx.id });
+    expect((await bal("USD")).ledger).toBe("0.00");
+    expect((await bal("USDC")).ledger).toBe("50.000000");
+  });
+
+  it("converts a foreign balance at purchase time when it comes first", async () => {
+    const { db, user } = await setup();
+    await handleEvent(db, "due", {
+      id: "d-aed",
+      type: "deposit.fiat.completed",
+      data: { customerId: user.providerCustomerId!, currency: "AED", amount: "367.25" },
+    });
+    const card = await issueCard(db, user.id);
+    const tx = await simulatePurchase(db, { userId: user.id, cardId: card.id, amountCents: 5_000n, merchant: "Careem" });
+    expect(tx.legs).toHaveLength(1);
+    expect(tx.legs![0].currency).toBe("AED");
+    await settlePurchase(db, { userId: user.id, transactionId: tx.id });
+    const aed = (await getBalances(db, user.id)).find((b) => b.currency === "AED")!;
+    // $50 at 3.6725 AED per dollar is 183.63 AED (rounded up), leaving 183.62.
+    expect(aed.ledger).toBe("183.62");
   });
 });

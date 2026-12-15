@@ -1,13 +1,20 @@
 import { and, eq } from "drizzle-orm";
 import { cards, providerEvents, users } from "@/db/schema";
 import type { DB } from "@/db/types";
-import { InsufficientFundsError, placeHold, postEntry, releaseHold, settleHold, systemAccount, userAccount } from "@/lib/ledger";
+import {
+  holdsInGroup,
+  InsufficientFundsError,
+  placeHoldGroup,
+  postEntry,
+  releaseHoldGroup,
+  settleHoldGroup,
+  systemAccount,
+  userAccount,
+} from "@/lib/ledger";
 import { toMinor, type Currency } from "@/lib/money";
 import type { NormalizedEvent } from "@/providers/types";
-import { getUserByCustomerId, openAllBankAccounts } from "./users";
-
-/** Card amounts arrive in USD cents; cards spend from USDC (6 decimals) at 1:1. */
-const centsToUsdcMinor = (cents: bigint) => cents * 10_000n;
+import { cardGroup, clearingLines, holdLegs, normalizeSpendOrder, planSpend } from "./spend";
+import { getUserByCustomerId, openAllAccounts } from "./users";
 
 export type EventResult =
   | { status: "duplicate" }
@@ -68,7 +75,7 @@ async function apply(db: DB, provider: string, event: NormalizedEvent): Promise<
     case "kyc.approved": {
       const user = await userForCustomer(db, event.data.customerId);
       await db.update(users).set({ kycStatus: "approved" }).where(eq(users.id, user.id));
-      await openAllBankAccounts(db, user.id);
+      await openAllAccounts(db, user.id);
       return { status: "processed" };
     }
 
@@ -97,14 +104,15 @@ async function apply(db: DB, provider: string, event: NormalizedEvent): Promise<
     case "card.authorization": {
       const card = await cardFor(db, event.data.providerCardId);
       if (card.status !== "active") return { status: "declined", reason: "card_inactive" };
-      const currency = card.fundingCurrency as Currency;
+      const group = cardGroup(event.data.authId);
+      // A repeated authorization gets the same answer without reserving twice.
+      if ((await holdsInGroup(db, group)).some((h) => h.status === "pending")) return { status: "approved" };
+      const [owner] = await db.select().from(users).where(eq(users.id, card.userId));
+      const order = normalizeSpendOrder(owner?.spendOrder);
+      const legs = await planSpend(db, card.userId, order, BigInt(event.data.amountCents));
+      if (!legs) return { status: "declined", reason: "insufficient_funds" };
       try {
-        await placeHold(db, {
-          reference: `card-auth:${event.data.authId}`,
-          account: userAccount(card.userId, currency),
-          amount: centsToUsdcMinor(BigInt(event.data.amountCents)),
-          currency,
-        });
+        await placeHoldGroup(db, group, holdLegs(card.userId, event.data.authId, legs));
         return { status: "approved" };
       } catch (err) {
         if (err instanceof InsufficientFundsError) return { status: "declined", reason: "insufficient_funds" };
@@ -114,22 +122,23 @@ async function apply(db: DB, provider: string, event: NormalizedEvent): Promise<
 
     case "card.clearing": {
       const card = await cardFor(db, event.data.providerCardId);
-      const currency = card.fundingCurrency as Currency;
-      const amount = centsToUsdcMinor(BigInt(event.data.amountCents));
-      await settleHold(db, `card-auth:${event.data.authId}`, {
+      const group = cardGroup(event.data.authId);
+      const legs = (await holdsInGroup(db, group)).map((h) => ({
+        currency: h.currency as Currency,
+        amount: h.amount,
+        usdCents: h.usdCents ?? 0n,
+      }));
+      await settleHoldGroup(db, group, {
         idempotencyKey: `${provider}:${event.id}`,
         kind: "card.clearing",
         description: `Card spend ${event.data.amountCents} cents`,
-        lines: [
-          { account: userAccount(card.userId, currency), amount: -amount, currency },
-          { account: systemAccount("card:settlement", currency), amount, currency },
-        ],
+        lines: clearingLines(card.userId, legs, BigInt(event.data.amountCents)),
       });
       return { status: "processed" };
     }
 
     case "card.reversal": {
-      await releaseHold(db, `card-auth:${event.data.authId}`);
+      await releaseHoldGroup(db, cardGroup(event.data.authId));
       return { status: "processed" };
     }
   }

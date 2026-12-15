@@ -19,8 +19,13 @@ export const users = pgTable("users", {
   providerCustomerId: text("provider_customer_id"),
   /** Privy user id (did:privy:...) when the user signed in with Privy. */
   privyUserId: text("privy_user_id").unique(),
-  /** The user's Privy embedded wallet; receives their stablecoin deposits. */
+  /** The user's Privy embedded wallet (login identity; not used for deposits). */
   walletAddress: text("wallet_address"),
+  /** Amper-owned deposit wallet (Privy server wallet). Only Amper can move funds out. */
+  depositAddress: text("deposit_address").unique(),
+  depositWalletId: text("deposit_wallet_id"),
+  /** Order in which card spend draws from balances. */
+  spendOrder: jsonb("spend_order").$type<string[]>().notNull().default(["USD", "USDC", "AED", "EUR", "EURC"]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -71,9 +76,13 @@ export const holds = pgTable(
     currency: text("currency").notNull(),
     /** pending | settled | released */
     status: text("status").notNull().default("pending"),
+    /** Holds placed together (e.g. one card purchase across several balances) share a group. */
+    groupRef: text("group_ref"),
+    /** USD cents this hold covers, for card purchase legs. */
+    usdCents: bigint("usd_cents", { mode: "bigint" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("holds_account_status_idx").on(t.accountId, t.status)],
+  (t) => [index("holds_account_status_idx").on(t.accountId, t.status), index("holds_group_idx").on(t.groupRef)],
 );
 
 /** Every inbound webhook, stored raw before processing. */
@@ -131,6 +140,8 @@ export const cardTransactions = pgTable("card_transactions", {
   /** pending | settled | voided | declined */
   status: text("status").notNull(),
   declineReason: text("decline_reason"),
+  /** How the purchase was split across balances: [{ currency, amount, usdCents }]. */
+  legs: jsonb("legs").$type<{ currency: string; amount: string; usdCents: string }[]>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

@@ -1,9 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { depositInstructions, users } from "@/db/schema";
 import type { DB } from "@/db/types";
 import { ensureAccount, userAccount } from "@/lib/ledger";
 import { CURRENCIES, CURRENCY_CODES, type Currency } from "@/lib/money";
 import { getProviders } from "@/providers";
+import { getCustody } from "@/providers/custody";
 
 export async function createUser(
   db: DB,
@@ -37,30 +38,52 @@ export async function getUserByCustomerId(db: DB, customerId: string) {
   return user ?? null;
 }
 
+/**
+ * The user's Amper-owned USDC deposit wallet, created on first use. Funds sent
+ * here can only be moved by Amper, so the ledger and the chain always agree.
+ */
+export async function ensureDepositWallet(db: DB, userId: string) {
+  const user = await getUser(db, userId);
+  if (!user) throw new Error("User not found");
+  if (user.depositAddress) return user.depositAddress;
+  const custody = getCustody();
+  const { walletId, address } = await custody.createDepositWallet(userId);
+  await db
+    .update(users)
+    .set({ depositAddress: address, depositWalletId: walletId })
+    .where(and(eq(users.id, userId), isNull(users.depositAddress)));
+  return (await getUser(db, userId))!.depositAddress!;
+}
+
 /** Issue bank details (fiat) or a deposit address (crypto). Requires approved KYC. */
 export async function getOrCreateDepositInstructions(db: DB, userId: string, currency: Currency) {
   const user = await getUser(db, userId);
   if (!user) throw new Error("User not found");
   if (user.kycStatus !== "approved") throw new Error("Complete KYC before opening accounts");
-  const existing = (await db.select().from(depositInstructions).where(eq(depositInstructions.userId, userId))).find(
-    (d) => d.currency === currency,
-  );
-  if (existing) return existing;
-  if (CURRENCIES[currency].kind === "crypto" && user.walletAddress) {
-    // Stablecoins go straight to the user's own Privy wallet.
+  const existing = await existingFor(db, userId, currency);
+  const crypto = CURRENCIES[currency].kind === "crypto";
+  // Older accounts pointed crypto deposits at the user's own Privy wallet; move them to custody.
+  if (existing && !(crypto && existing.provider === "privy")) return existing;
+
+  if (crypto) {
+    const address = await ensureDepositWallet(db, userId);
+    const values = {
+      provider: getCustody().name,
+      providerRef: address,
+      details: { network: "base-sepolia", address, note: "Amper-held deposit address (testnet)" },
+    };
+    if (existing) {
+      const [row] = await db.update(depositInstructions).set(values).where(eq(depositInstructions.id, existing.id)).returning();
+      return row;
+    }
     const [row] = await db
       .insert(depositInstructions)
-      .values({
-        userId,
-        currency,
-        provider: "privy",
-        providerRef: user.walletAddress,
-        details: { network: "base-sepolia", address: user.walletAddress, note: "Your Privy wallet (testnet)" },
-      })
+      .values({ userId, currency, ...values })
       .onConflictDoNothing()
       .returning();
     return row ?? existingFor(db, userId, currency);
   }
+
   const { ramp } = getProviders();
   const { providerRef, details } = await ramp.createDepositInstructions({
     customerId: user.providerCustomerId!,
@@ -83,14 +106,15 @@ async function existingFor(db: DB, userId: string, currency: Currency) {
   return row;
 }
 
-const FIAT_RAILS: Currency[] = ["AED", "USD", "EUR"];
+const OPEN_ON_KYC: Currency[] = ["AED", "USD", "EUR", "USDC"];
 
 /**
- * Every verified user gets bank details for all three fiat rails at once, so
- * "Add money" never asks them to open accounts one by one. Safe to call again.
+ * Every verified user gets bank details on all three fiat rails and a USDC
+ * deposit address at once, so "Add money" never asks them to open accounts
+ * one by one. Safe to call again.
  */
-export async function openAllBankAccounts(db: DB, userId: string) {
+export async function openAllAccounts(db: DB, userId: string) {
   const user = await getUser(db, userId);
   if (!user || user.kycStatus !== "approved") return [];
-  return Promise.all(FIAT_RAILS.map((c) => getOrCreateDepositInstructions(db, userId, c)));
+  return Promise.all(OPEN_ON_KYC.map((c) => getOrCreateDepositInstructions(db, userId, c)));
 }

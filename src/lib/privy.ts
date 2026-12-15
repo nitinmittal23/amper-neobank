@@ -1,19 +1,10 @@
-import { PrivyClient } from "@privy-io/node";
 import { eq } from "drizzle-orm";
 import { users } from "@/db/schema";
 import type { DB } from "@/db/types";
 import { createUser } from "@/services/users";
+import { privy, privyEnabled } from "./privy-client";
 
-export const privyEnabled = () => Boolean(process.env.NEXT_PUBLIC_PRIVY_APP_ID && process.env.PRIVY_APP_SECRET);
-
-let client: PrivyClient | undefined;
-function privy() {
-  client ??= new PrivyClient({
-    appId: process.env.NEXT_PUBLIC_PRIVY_APP_ID!,
-    appSecret: process.env.PRIVY_APP_SECRET!,
-  });
-  return client;
-}
+export { privyEnabled };
 
 export class UnauthorizedError extends Error {}
 

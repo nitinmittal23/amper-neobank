@@ -173,3 +173,68 @@ export async function releaseHold(db: DB, reference: string) {
     .returning();
   return hold ?? null;
 }
+
+export type HoldLeg = { reference: string; account: string; currency: Currency; amount: bigint; usdCents?: bigint };
+
+/**
+ * Reserve funds on several accounts at once, all or nothing: one card purchase
+ * split across balances locks every leg in a single transaction, or none.
+ * Idempotent on `group`: a repeat returns the holds already placed.
+ */
+export async function placeHoldGroup(db: DB, group: string, legs: HoldLeg[]) {
+  if (!legs.length) throw new LedgerError("A hold group needs at least one leg");
+  for (const leg of legs) if (leg.amount <= 0n) throw new LedgerError("Hold amount must be positive");
+  return db.transaction(async (tx) => {
+    const existing = await tx.select().from(holds).where(eq(holds.groupRef, group));
+    if (existing.length) return existing;
+    const accounts: (typeof ledgerAccounts.$inferSelect)[] = [];
+    for (const leg of legs) accounts.push(await ensureAccount(tx, leg.account, leg.currency));
+    // Lock in a fixed order so two purchases on the same accounts can't deadlock.
+    for (const id of [...new Set(accounts.map((a) => a.id))].sort()) await lockAccount(tx, id);
+    for (const [i, leg] of legs.entries()) {
+      const account = accounts[i];
+      const { available } = await balanceOf(tx, account.id);
+      if (!account.allowNegative && available < leg.amount) {
+        throw new InsufficientFundsError(account.code, available, leg.amount);
+      }
+    }
+    return tx
+      .insert(holds)
+      .values(
+        legs.map((leg, i) => ({
+          reference: leg.reference,
+          accountId: accounts[i].id,
+          amount: leg.amount,
+          currency: leg.currency,
+          groupRef: group,
+          usdCents: leg.usdCents,
+        })),
+      )
+      .returning();
+  });
+}
+
+/** Holds in a group, in the order they were placed. */
+export async function holdsInGroup(db: DB, group: string) {
+  const rows = await db.select().from(holds).where(eq(holds.groupRef, group));
+  return rows.sort((a, b) => a.reference.localeCompare(b.reference));
+}
+
+/** Post one entry that consumes every pending hold in a group. */
+export async function settleHoldGroup(db: DB, group: string, entry: Omit<PostInput, "settlesHolds">) {
+  validateLines(entry.lines);
+  return db.transaction(async (tx) => {
+    const rows = await tx.select().from(holds).where(eq(holds.groupRef, group));
+    if (!rows.length) throw new LedgerError(`No holds in ${group}`);
+    if (rows.some((h) => h.status === "released")) throw new LedgerError(`Holds in ${group} were released`);
+    return postInTx(tx, { ...entry, settlesHolds: rows.map((h) => h.reference) });
+  });
+}
+
+export async function releaseHoldGroup(db: DB, group: string) {
+  return db
+    .update(holds)
+    .set({ status: "released" })
+    .where(and(eq(holds.groupRef, group), eq(holds.status, "pending")))
+    .returning();
+}

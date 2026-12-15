@@ -24,11 +24,11 @@ describe("core flows", () => {
     await expect(getOrCreateDepositInstructions(db, user.id, "AED")).rejects.toThrow(/KYC/);
   });
 
-  it("opens AED, USD and EUR bank details as soon as KYC is approved, once each", async () => {
+  it("opens AED, USD and EUR bank details and a USDC address as soon as KYC is approved, once each", async () => {
     const { db, user } = await approvedUser();
     await Promise.all([1, 2, 3].map(() => getOrCreateDepositInstructions(db, user.id, "AED")));
     const rows = await db.select().from(depositInstructions);
-    expect(rows.filter((r) => r.userId === user.id).map((r) => r.currency).sort()).toEqual(["AED", "EUR", "USD"]);
+    expect(rows.filter((r) => r.userId === user.id).map((r) => r.currency).sort()).toEqual(["AED", "EUR", "USD", "USDC"]);
   });
 
   it("issues AED bank details and a USDC address", async () => {
@@ -39,7 +39,7 @@ describe("core flows", () => {
     expect(usdc.details).toHaveProperty("address");
   });
 
-  it("sends stablecoin deposits to the user's Privy wallet when they have one", async () => {
+  it("sends stablecoin deposits to an Amper-owned address, never the user's own Privy wallet", async () => {
     const db = await testDb();
     const user = await createUser(db, {
       email: "wallet@example.com",
@@ -49,8 +49,8 @@ describe("core flows", () => {
     });
     await handleEvent(db, "due", { id: "evt_kyc_w", type: "kyc.approved", data: { customerId: user.providerCustomerId! } });
     const usdc = await getOrCreateDepositInstructions(db, user.id, "USDC");
-    expect(usdc.provider).toBe("privy");
-    expect(usdc.details).toMatchObject({ address: "0x1111111111111111111111111111111111111111" });
+    expect(usdc.provider).toBe("mock-custody");
+    expect((usdc.details as { address: string }).address).not.toBe("0x1111111111111111111111111111111111111111");
   });
 
   it("credits a bank deposit once even if the webhook repeats", async () => {

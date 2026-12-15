@@ -27,7 +27,7 @@ export type ChainReader = {
 };
 
 /**
- * Scan confirmed blocks for USDC sent to any user's wallet and credit the
+ * Scan confirmed blocks for USDC sent to any user's Amper deposit wallet and credit the
  * ledger. Each transfer is credited once, keyed by tx hash and log index, so
  * running this twice (or from two places) is safe.
  */
@@ -38,10 +38,10 @@ export async function syncUsdcDeposits(db: DB, chain: ChainReader) {
   if (from > head) return { credited: 0, scannedTo: cursor?.lastBlock ?? head };
 
   const wallets = await db
-    .select({ walletAddress: users.walletAddress, customerId: users.providerCustomerId })
+    .select({ depositAddress: users.depositAddress, customerId: users.providerCustomerId })
     .from(users)
-    .where(isNotNull(users.walletAddress));
-  const byAddress = new Map(wallets.map((w) => [w.walletAddress!.toLowerCase(), w.customerId!]));
+    .where(isNotNull(users.depositAddress));
+  const byAddress = new Map(wallets.map((w) => [w.depositAddress!.toLowerCase(), w.customerId!]));
   const addresses = [...byAddress.keys()].map((a) => getAddress(a));
 
   let credited = 0;
