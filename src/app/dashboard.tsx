@@ -473,17 +473,9 @@ function Home({
             <p className="mt-2 text-6xl font-semibold tracking-[-0.04em] sm:text-7xl">
               <BigMoney value={total} />
             </p>
-            <div className="mt-3 flex flex-wrap gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.04] px-3 py-1 text-zinc-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> {money(balances.reduce((s, b) => s + availableUsd(b), 0), "USD")} available to spend
-              </span>
-              {balances.some((b) => Number(b.held) > 0) && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-300/10 px-3 py-1 text-amber-200">
-                  {money(balances.reduce((s, b) => s + heldUsd(b), 0), "USD")} on hold
-                </span>
-              )}
-              <span className="rounded-full bg-white/[0.04] px-3 py-1 text-zinc-500">All balances in USD at sandbox rates</span>
-            </div>
+            <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/[0.04] px-3 py-1 text-xs text-zinc-500">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Across 5 balances in USD, at sandbox rates
+            </p>
             <div className="mt-8 flex gap-6">
               <ActionButton primary icon={<PlusIcon />} label="Add money" disabled={!kycApproved} onClick={() => openModal("add")} />
               <ActionButton icon={<SwapIcon />} label="Convert" disabled={!kycApproved} onClick={() => openModal("convert")} />
@@ -497,7 +489,7 @@ function Home({
             </div>
           </section>
 
-          <MoneyOverview account={account} total={total} onAdd={() => openModal("add")} />
+          <AssetsPanel balances={balances} total={total} />
         </div>
 
         <div className="space-y-6 lg:col-span-5">
@@ -523,181 +515,50 @@ function Home({
   );
 }
 
-const usdRate = (b: Balance) => (Number(b.ledger) > 0 ? Number(b.usdValue) / Number(b.ledger) : 0);
-const heldUsd = (b: Balance) => Number(b.held) * usdRate(b);
-const availableUsd = (b: Balance) => Number(b.available) * usdRate(b);
-
-const GROUPS = [
-  {
-    id: "bank",
-    title: "Bank accounts",
-    note: "Fiat held with our banking partner. Receive by bank transfer.",
-    currencies: ["AED", "USD", "EUR"],
-    color: "#a78bfa",
-  },
-  {
-    id: "crypto",
-    title: "Crypto wallet",
-    note: "Stablecoins in your Amper custody wallet on Base.",
-    currencies: ["USDC", "EURC"],
-    color: "#38bdf8",
-  },
-] as const;
-
-/** Total split into the two places money lives: bank accounts and the custodial crypto wallet. */
-function MoneyOverview({ account, total, onAdd }: { account: Account; total: number; onAdd: () => void }) {
-  const groups = GROUPS.map((g) => {
-    const rows = g.currencies.map((c) => account.balances.find((b) => b.currency === c)).filter(Boolean) as Balance[];
-    return { ...g, rows, usd: rows.reduce((s, b) => s + Number(b.usdValue), 0) };
-  });
-  const address = account.user.depositAddress;
+function AssetsPanel({ balances, total }: { balances: Balance[]; total: number }) {
+  const ordered = ALL.map((c) => balances.find((b) => b.currency === c)).filter(Boolean) as Balance[];
   return (
-    <Panel flush className="rise pb-2">
+    <Panel flush className="rise" >
       <div className="flex items-center justify-between px-6 pt-6">
-        <h2 className="font-semibold tracking-tight">Where your money is</h2>
-        <button onClick={onAdd} className="text-xs font-medium text-zinc-500 hover:text-white">
-          Add money
-        </button>
+        <h2 className="font-semibold tracking-tight">Assets</h2>
+        <span className="text-xs text-zinc-500">Allocation</span>
       </div>
-      <div className="mx-6 mt-4 flex h-2 overflow-hidden rounded-full bg-white/[0.06]">
+      <div className="mx-6 mt-4 flex h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
         {total > 0 &&
-          groups.map((g) => (
-            <div key={g.id} style={{ width: `${(g.usd / total) * 100}%`, background: g.color }} className="h-full" />
+          ordered.map((b) => (
+            <div
+              key={b.currency}
+              style={{ width: `${(Number(b.usdValue) / total) * 100}%`, background: CURRENCY_META[b.currency]?.color }}
+              className="h-full first:rounded-l-full last:rounded-r-full"
+            />
           ))}
       </div>
-      <div className="mx-6 mt-2 flex gap-4 text-[11px] text-zinc-500">
-        {groups.map((g) => (
-          <span key={g.id} className="inline-flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full" style={{ background: g.color }} />
-            {g.title} {total > 0 ? `${((g.usd / total) * 100).toFixed(0)}%` : ""}
-          </span>
-        ))}
-      </div>
-
-      {groups.map((g) => (
-        <section key={g.id} className="mt-5">
-          <div className="flex items-end justify-between border-t border-white/[0.06] px-6 pt-4">
-            <div>
-              <p className="flex items-center gap-2 text-sm font-semibold">
-                <span className="h-2 w-2 rounded-full" style={{ background: g.color }} />
-                {g.title}
-                {g.id === "crypto" && (
-                  <span className="rounded-full bg-[#0052ff]/15 px-2 py-0.5 text-[10px] font-medium text-blue-300">Base</span>
-                )}
-              </p>
-              <p className="mt-0.5 text-xs text-zinc-500">
-                {g.note}
-                {g.id === "crypto" && address && <span className="ml-1 font-mono text-zinc-400">{shortAddress(address)}</span>}
-              </p>
-            </div>
-            <p className="text-sm font-semibold tabular">{money(g.usd, "USD")}</p>
-          </div>
-          <ul className="mt-1">
-            {g.rows.map((b) => {
-              const meta = CURRENCY_META[b.currency];
-              return (
-                <li key={b.currency} className="flex items-center gap-4 px-6 py-3 transition hover:bg-white/[0.02]">
-                  <CurrencyBadge currency={b.currency} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium">{meta?.name ?? b.currency}</p>
-                    <p className="text-xs text-zinc-500 tabular">
-                      {Number(b.held) > 0 ? (
-                        <span className="text-amber-300">
-                          {money(b.available, b.currency)} free · {money(b.held, b.currency)} on hold
-                        </span>
-                      ) : (
-                        `${money(b.available, b.currency)} available`
-                      )}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-medium tabular">{money(b.ledger, b.currency)}</p>
-                    <p className="text-xs text-zinc-500 tabular">≈ {money(b.usdValue, "USD")}</p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
-    </Panel>
-  );
-}
-
-type Preview = { approved: boolean; amount: string; short: string; spendable: string; legs: { currency: string; amount: string; usd: string }[] };
-
-/** Live split of a card purchase across balances, using the same walk as a real authorization. */
-function useSpendPreview(userId: string, amount: string, version: unknown) {
-  const [result, setResult] = useState<{ key: string; preview: Preview } | null>(null);
-  const valid = /^\d+(\.\d{1,2})?$/.test(amount.trim()) && Number(amount) > 0;
-  const key = `${userId}:${amount.trim()}`;
-  useEffect(() => {
-    if (!valid) return;
-    let cancelled = false;
-    const t = setTimeout(() => {
-      api<Preview>(`/api/users/${userId}/spend-preview?amount=${encodeURIComponent(amount.trim())}`)
-        .then((preview) => !cancelled && setResult({ key, preview }))
-        .catch(() => undefined);
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [userId, amount, version, valid, key]);
-  return valid && result?.key === key ? result.preview : null;
-}
-
-function SpendSplit({ preview }: { preview: Preview | null }) {
-  if (!preview) return <p className="text-xs text-zinc-600">Enter an amount to see which balances pay for it.</p>;
-  const total = Number(preview.amount) || 1;
-  return (
-    <div>
-      <div className="flex h-2 overflow-hidden rounded-full bg-white/[0.06]">
-        {preview.legs.map((l) => (
-          <div key={l.currency} style={{ width: `${(Number(l.usd) / total) * 100}%`, background: CURRENCY_META[l.currency]?.color }} />
-        ))}
-      </div>
-      <ul className="mt-3 space-y-1.5">
-        {preview.legs.map((l, i) => (
-          <li key={l.currency} className="flex items-center gap-2 text-sm">
-            <span className="w-4 text-xs text-zinc-600 tabular">{i + 1}</span>
-            <CurrencyBadge currency={l.currency} size="sm" />
-            <span className="flex-1 tabular">{money(l.amount, l.currency)}</span>
-            <span className="text-xs text-zinc-500 tabular">{money(l.usd, "USD")}</span>
-          </li>
-        ))}
+      <ul className="mt-3 pb-2">
+        {ordered.map((b) => {
+          const meta = CURRENCY_META[b.currency];
+          const share = total > 0 ? (Number(b.usdValue) / total) * 100 : 0;
+          return (
+            <li key={b.currency} className="flex items-center gap-4 px-6 py-3.5 transition hover:bg-white/[0.02]">
+              <CurrencyBadge currency={b.currency} />
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 text-sm font-medium">
+                  {meta?.name ?? b.currency}
+                  {meta?.network && (
+                    <span className="rounded-full bg-[#0052ff]/15 px-2 py-0.5 text-[10px] font-medium text-blue-300">{meta.network}</span>
+                  )}
+                </p>
+                <p className="text-xs text-zinc-500">
+                  {Number(b.held) > 0 ? <span className="text-amber-300">{money(b.held, b.currency)} on hold</span> : `${share.toFixed(1)}% of total`}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-sm font-medium tabular">{money(b.available, b.currency)}</p>
+                <p className="text-xs text-zinc-500 tabular">≈ {money(b.usdValue, "USD")}</p>
+              </div>
+            </li>
+          );
+        })}
       </ul>
-      <p className={`mt-3 text-xs ${preview.approved ? "text-emerald-300" : "text-rose-300"}`}>
-        {preview.approved
-          ? preview.legs.length > 1
-            ? `Approved: no single balance covers it, so ${preview.legs.length} balances are combined.`
-            : "Approved from one balance."
-          : `Would be declined: ${money(preview.short, "USD")} short. The card can spend up to ${money(preview.spendable, "USD")}.`}
-      </p>
-    </div>
-  );
-}
-
-function SpendCalculator({ account }: { account: Account }) {
-  const [amount, setAmount] = useState("150.00");
-  const preview = useSpendPreview(account.user.id, amount, account);
-  return (
-    <Panel>
-      <h3 className="font-semibold tracking-tight">Try a purchase</h3>
-      <p className="mt-1 text-xs text-zinc-500">See how a purchase would be paid, before you make it. Nothing is charged.</p>
-      <div className="mt-4 flex items-center gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-2.5">
-        <span className="text-zinc-500">$</span>
-        <input
-          className="w-full bg-transparent text-lg font-semibold outline-none tabular"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          inputMode="decimal"
-          aria-label="Purchase amount in USD"
-        />
-      </div>
-      <div className="mt-4">
-        <SpendSplit preview={preview} />
-      </div>
     </Panel>
   );
 }
@@ -740,7 +601,10 @@ function CardView({ account, sandbox, run, openModal }: { account: Account; sand
         <GetCard account={account} run={run} kycApproved={kycApproved} />
       </div>
     );
-  const spendable = account.balances.reduce((s, b) => s + availableUsd(b), 0);
+  const spendable = account.balances.reduce(
+    (s, b) => s + (Number(b.ledger) > 0 ? (Number(b.available) / Number(b.ledger)) * Number(b.usdValue) : 0),
+    0,
+  );
   const spent = account.cardTransactions.filter((t) => t.status === "settled").reduce((s, t) => s + Number(t.amountCents) / 100, 0);
   const pending = account.cardTransactions.filter((t) => t.status === "pending").reduce((s, t) => s + Number(t.amountCents) / 100, 0);
   const cardOnly = { ...account, activity: [] };
@@ -753,7 +617,7 @@ function CardView({ account, sandbox, run, openModal }: { account: Account; sand
         </div>
         <div className="grid grid-cols-3 gap-3">
           {[
-            ["Can spend", money(spendable, "USD")],
+            ["Available", money(spendable, "USD")],
             ["Pending", money(pending, "USD")],
             ["Spent", money(spent, "USD")],
           ].map(([l, v]) => (
@@ -783,7 +647,6 @@ function CardView({ account, sandbox, run, openModal }: { account: Account; sand
           )}
         </Panel>
         <SpendOrder account={account} run={run} />
-        <SpendCalculator account={account} />
       </div>
       <Panel flush className="pb-2 lg:col-span-7">
         <h2 className="px-6 pt-6 font-semibold tracking-tight">Card transactions</h2>
@@ -1023,7 +886,7 @@ function LedgerRow({ item }: { item: ActivityItem }) {
     item.kind === "deposit.fiat.completed"
       ? `${inn?.currency ?? ""} bank deposit`
       : item.kind === "deposit.crypto.confirmed"
-        ? `${inn?.currency ?? "USDC"} received`
+        ? "USDC received"
         : isConvert
           ? `${out?.currency} → ${inn?.currency}`
           : (item.description ?? item.kind);
@@ -1509,7 +1372,6 @@ function PurchaseModal({ open, onClose, account, run }: { open: boolean; onClose
   const [merchant, setMerchant] = useState("Blue Bottle Coffee");
   const [amount, setAmount] = useState("12.50");
   const [busy, setBusy] = useState(false);
-  const preview = useSpendPreview(account.user.id, open ? amount : "", account);
   const card = account.cards[0];
   if (!card) return null;
   return (
@@ -1550,10 +1412,6 @@ function PurchaseModal({ open, onClose, account, run }: { open: boolean; onClose
             </button>
           ))}
         </div>
-      </div>
-      <div className="mt-5 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-4">
-        <p className="mb-3 text-xs font-medium text-zinc-400">Paid from</p>
-        <SpendSplit preview={preview} />
       </div>
       <Button
         variant="accent"
