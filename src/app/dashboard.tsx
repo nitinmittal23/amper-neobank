@@ -118,20 +118,28 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
   const wallet = account?.user.depositAddress;
   useEffect(() => {
     if (!wallet) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Wait for each scan to finish before scheduling the next, so slow scans never overlap.
     const tick = async () => {
+      let delay = 8000;
       try {
-        const { credited } = await api<{ credited: number }>("/api/chain/sync", {});
+        const { credited, caughtUp } = await api<{ credited: number; caughtUp: boolean }>("/api/chain/sync", {});
         if (credited > 0) {
           notify(`USDC deposit received`);
           refresh();
         }
+        if (!caughtUp) delay = 1000;
       } catch {
         // The chain is unreachable for now; try again on the next tick.
       }
+      if (!stopped) timer = setTimeout(tick, delay);
     };
     tick();
-    const t = setInterval(tick, 8000);
-    return () => clearInterval(t);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, [wallet, notify, refresh]);
 
   const run: Run = useCallback(

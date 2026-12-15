@@ -64,6 +64,19 @@ describe("onchain USDC deposits", () => {
     expect((await syncUsdcDeposits(db, later)).credited).toBe(1);
     expect((await usdc(db, user.id)).available).toBe("30.000000");
   });
+
+  it("scans a bounded number of blocks per call and catches up over later calls", async () => {
+    const { db, user, deposit: WALLET } = await setup();
+    // Cursor far behind: deposit 1,500 blocks after the cursor, head 4,000 blocks ahead.
+    await syncUsdcDeposits(db, fakeChain(1_002n, []));
+    const chain = fakeChain(5_002n, [{ block: 2_500n, to: WALLET, value: 9_000_000n, hash: "0xeee" }]);
+    const first = await syncUsdcDeposits(db, chain, 1);
+    expect(first).toMatchObject({ credited: 0, scannedTo: 2_000n, caughtUp: false });
+    const second = await syncUsdcDeposits(db, chain, 1);
+    expect(second).toMatchObject({ credited: 1, scannedTo: 3_000n, caughtUp: false });
+    expect((await syncUsdcDeposits(db, chain)).caughtUp).toBe(true);
+    expect((await usdc(db, user.id)).available).toBe("9.000000");
+  });
 });
 
 describe("card purchases", () => {

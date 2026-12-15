@@ -12,7 +12,7 @@ const chain = baseSepoliaClient();
 
 async function tick() {
   try {
-    const { credited, scannedTo } = await syncUsdcDeposits(db, chain);
+    const { credited, scannedTo } = await syncUsdcDeposits(db, chain, Number.MAX_SAFE_INTEGER);
     const { confirmed } = await confirmCryptoWithdrawals(db, chain);
     console.log(`[${new Date().toISOString()}] scanned to block ${scannedTo}, credited ${credited}, withdrawals confirmed ${confirmed}`);
   } catch (err) {

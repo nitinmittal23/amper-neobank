@@ -9,11 +9,28 @@ import { confirmCryptoWithdrawals } from "@/services/withdrawals";
  * seconds while open; `npm run watch:deposits` does the same from a terminal.
  */
 export async function POST() {
-  return handle(async () => {
-    const db = getDb();
-    const chain = baseSepoliaClient();
-    const deposits = await syncUsdcDeposits(db, chain);
-    const { confirmed } = await confirmCryptoWithdrawals(db, chain);
-    return { ...deposits, withdrawalsConfirmed: confirmed };
+  return handle(() => syncOnce());
+}
+
+type SyncResult = Awaited<ReturnType<typeof runSync>>;
+const inFlight = globalThis as unknown as { amperChainSync?: Promise<SyncResult> };
+
+/**
+ * One scan at a time per server. Extra callers (a second tab, a slow poll) wait for the scan
+ * already running instead of starting their own, which used to pile up RPC calls and DB
+ * connections until requests timed out.
+ */
+function syncOnce(): Promise<SyncResult> {
+  inFlight.amperChainSync ??= runSync().finally(() => {
+    inFlight.amperChainSync = undefined;
   });
+  return inFlight.amperChainSync;
+}
+
+async function runSync() {
+  const db = getDb();
+  const chain = baseSepoliaClient();
+  const deposits = await syncUsdcDeposits(db, chain);
+  const { confirmed } = await confirmCryptoWithdrawals(db, chain);
+  return { ...deposits, withdrawalsConfirmed: confirmed };
 }
