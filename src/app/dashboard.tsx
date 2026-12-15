@@ -17,6 +17,7 @@ import {
   Modal,
   money,
   Panel,
+  QrCode,
   Segmented,
   shortAddress,
   Toast,
@@ -1179,8 +1180,12 @@ function AddMoneyModal({
                   <p className="text-xs text-zinc-500">Credited after 2 confirmations, about 4 seconds</p>
                 </div>
               </div>
-              <div className="mt-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] px-4 py-1">
-                <CopyRow label="Your deposit address" value={wallet} />
+              <div className="mt-3 flex flex-col items-center gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-4 sm:flex-row sm:items-center">
+                <QrCode value={wallet} label="QR code of your USDC deposit address" />
+                <div className="w-full min-w-0 flex-1">
+                  <CopyRow label="Your deposit address" value={wallet} wrap />
+                  <p className="mt-1 text-xs text-zinc-500">Scan with any wallet app, then pick USDC on Base Sepolia as the token and network.</p>
+                </div>
               </div>
               <p className="mt-3 flex items-start gap-2 px-1 text-xs text-zinc-500">
                 <ShieldIcon />

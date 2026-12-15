@@ -1,5 +1,6 @@
 "use client";
 
+import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -203,13 +204,13 @@ export function Segmented<T extends string>({
   );
 }
 
-export function CopyRow({ label, value, mono = true }: { label: string; value: string; mono?: boolean }) {
+export function CopyRow({ label, value, mono = true, wrap }: { label: string; value: string; mono?: boolean; wrap?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex items-center justify-between gap-3 py-3">
       <div className="min-w-0">
         <p className="text-[11px] uppercase tracking-wider text-zinc-500">{label}</p>
-        <p className={cx("mt-0.5 truncate text-sm text-white", mono && "font-mono")}>{value}</p>
+        <p className={cx("mt-0.5 text-sm text-white", wrap ? "break-all" : "truncate", mono && "font-mono")}>{value}</p>
       </div>
       <button
         className={cx(
@@ -282,6 +283,34 @@ export function Logo() {
     <div className="flex items-center gap-2.5">
       <LogoMark className="h-8 w-8" />
       <span className="text-lg font-semibold tracking-tight">Amper</span>
+    </div>
+  );
+}
+
+/** A scannable QR code for `value`, dark modules on a white tile so any camera reads it. */
+export function QrCode({ value, size = 168, label }: { value: string; size?: number; label: string }) {
+  const [svg, setSvg] = useState<{ value: string; markup: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    QRCode.toString(value, { type: "svg", errorCorrectionLevel: "M", margin: 1, color: { dark: "#09090b", light: "#ffffff" } })
+      .then((markup) => live && setSvg({ value, markup }))
+      .catch(() => live && setSvg(null));
+    return () => {
+      live = false;
+    };
+  }, [value]);
+  return (
+    <div
+      role="img"
+      aria-label={label}
+      className="shrink-0 overflow-hidden rounded-2xl bg-white p-2"
+      style={{ width: size, height: size }}
+    >
+      {svg?.value === value ? (
+        <div className="h-full w-full [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg.markup }} />
+      ) : (
+        <div className="h-full w-full animate-pulse rounded-xl bg-zinc-200" />
+      )}
     </div>
   );
 }
