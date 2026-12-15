@@ -17,6 +17,9 @@
   "dependencies": {
     "@privy-io/node": "^0.43.0",
     "@privy-io/react-auth": "^3.53.1",
+    "@solana-program/memo": "^0.10.0",
+    "@solana-program/system": "^0.10.0",
+    "@solana-program/token": "^0.9.0",
     "@solana/kit": "^5.5.1",
     "drizzle-orm": "^0.45.4",
     "lithic": "^0.151.0",
