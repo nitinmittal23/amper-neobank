@@ -67,7 +67,7 @@ tests/                     vitest suites
 
 ## Secrets
 
-Never commit keys or paste them into chat. Locally they go in `.env.local` (git-ignored). For Claude sessions, add them as environment variables in the project's cloud environment. See `.env.example` for names.
+Never commit keys or paste them into chat. Locally they go in `.env.local` (git-ignored). For Claude sessions, add them as environment variables in the project's cloud environment. See `.env.example` for names and [docs/SIGNUPS.md](docs/SIGNUPS.md) for how to get each key.
 
 ## Not production
 
