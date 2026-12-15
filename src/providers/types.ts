@@ -51,7 +51,7 @@ export interface CardIssuer {
 export type NormalizedEvent =
   | { id: string; type: "kyc.approved"; data: { customerId: string } }
   | { id: string; type: "deposit.fiat.completed"; data: { customerId: string; currency: Currency; amount: string } }
-  | { id: string; type: "deposit.crypto.confirmed"; data: { customerId: string; currency: Currency; amount: string; txHash: string; from?: string } }
+  | { id: string; type: "deposit.crypto.confirmed"; data: { customerId: string; currency: Currency; amount: string; txHash: string; from?: string; network?: "base" | "solana" } }
   | { id: string; type: "card.authorization"; data: { providerCardId: string; authId: string; amountCents: string } }
   | { id: string; type: "card.clearing"; data: { providerCardId: string; authId: string; amountCents: string } }
   | { id: string; type: "card.reversal"; data: { providerCardId: string; authId: string } }

@@ -24,6 +24,7 @@ import {
 } from "./ui";
 
 const EXPLORER = "https://sepolia.basescan.org";
+const SOLANA_EXPLORER = "https://explorer.solana.com";
 const FIAT = ["AED", "USD", "EUR"] as const;
 const CRYPTO = ["USDC", "EURC"] as const;
 const ALL = [...FIAT, ...CRYPTO];
@@ -58,11 +59,11 @@ type ActivityItem = {
   kind: string;
   description: string | null;
   createdAt: string;
-  metadata: { txHash?: string; from?: string } | null;
+  metadata: { txHash?: string; from?: string; network?: string } | null;
   legs: { amount: string; currency: string }[];
 };
 type Account = {
-  user: { id: string; name: string; email: string; kycStatus: string; providerCustomerId: string; walletAddress: string | null; depositAddress: string | null; spendOrder: string[] };
+  user: { id: string; name: string; email: string; kycStatus: string; providerCustomerId: string; walletAddress: string | null; depositAddress: string | null; solanaDepositAddress: string | null; spendOrder: string[] };
   balances: Balance[];
   summary: Summary;
   depositInstructions: Instructions[];
@@ -981,7 +982,7 @@ function LedgerRow({ item }: { item: ActivityItem }) {
     item.kind === "deposit.fiat.completed"
       ? `${inn?.currency ?? ""} bank deposit`
       : item.kind === "deposit.crypto.confirmed"
-        ? "USDC received"
+        ? `${inn?.currency ?? "USDC"} received${item.metadata?.network === "solana" ? " on Solana" : ""}`
         : isConvert
           ? `${out?.currency} → ${inn?.currency}`
           : (item.description ?? item.kind);
@@ -998,13 +999,23 @@ function LedgerRow({ item }: { item: ActivityItem }) {
         <p className="truncate text-sm font-medium">{title}</p>
         <p className="truncate text-xs text-zinc-500">
           {sub}
-          {item.metadata?.txHash?.startsWith("0x") && item.metadata.txHash.length > 20 && (
+          {item.metadata?.network === "solana" && item.metadata.txHash ? (
             <>
               {" · "}
-              <a className="text-violet-300 hover:underline" href={`${EXPLORER}/tx/${item.metadata.txHash}`} target="_blank" rel="noreferrer">
-                View on Basescan
+              <a className="text-violet-300 hover:underline" href={`${SOLANA_EXPLORER}/tx/${item.metadata.txHash}?cluster=devnet`} target="_blank" rel="noreferrer">
+                View on Solana Explorer
               </a>
             </>
+          ) : (
+            item.metadata?.txHash?.startsWith("0x") &&
+            item.metadata.txHash.length > 20 && (
+              <>
+                {" · "}
+                <a className="text-violet-300 hover:underline" href={`${EXPLORER}/tx/${item.metadata.txHash}`} target="_blank" rel="noreferrer">
+                  View on Basescan
+                </a>
+              </>
+            )
           )}
         </p>
       </div>
@@ -1094,7 +1105,10 @@ function AddMoneyModal({
   const [amount, setAmount] = useState("500");
   const [busy, setBusy] = useState(false);
   const details = account.depositInstructions.find((d) => d.currency === currency);
-  const wallet = account.depositInstructions.find((d) => d.currency === "USDC")?.details.address ?? account.user.depositAddress;
+  const baseWallet = account.depositInstructions.find((d) => d.currency === "USDC")?.details.address ?? account.user.depositAddress;
+  const [network, setNetwork] = useState<"base" | "solana">("base");
+  const net = NETWORKS[network];
+  const wallet = network === "base" ? baseWallet : account.user.solanaDepositAddress;
 
   return (
     <Modal open={open} onClose={onClose} title={tab === "bank" ? "Your bank details" : "Receive crypto"} subtitle="One account, with local details in every currency">
@@ -1171,37 +1185,52 @@ function AddMoneyModal({
         </div>
       ) : (
         <div className="mt-5">
+          <div className="grid grid-cols-2 gap-2">
+            {(Object.keys(NETWORKS) as (keyof typeof NETWORKS)[]).map((n) => (
+              <button
+                key={n}
+                onClick={() => setNetwork(n)}
+                className={cx(
+                  "flex items-center justify-center gap-2 rounded-2xl border px-3 py-2.5 text-sm font-medium transition",
+                  network === n ? "border-violet-400/50 bg-violet-400/10 text-white" : "border-white/[0.08] text-zinc-400 hover:border-white/20",
+                )}
+              >
+                <span className="h-2 w-2 rounded-full" style={{ background: NETWORKS[n].color }} />
+                {NETWORKS[n].name}
+              </button>
+            ))}
+          </div>
           {wallet ? (
             <>
-              <div className="flex items-center gap-4 rounded-2xl border border-white/[0.06] bg-gradient-to-br from-[#0052ff]/15 to-transparent p-4">
+              <div className="mt-3 flex items-center gap-4 rounded-2xl border border-white/[0.06] p-4" style={{ background: `linear-gradient(135deg, ${net.color}26, transparent)` }}>
                 <CurrencyBadge currency="USDC" />
                 <div>
-                  <p className="text-sm font-medium">USDC on Base Sepolia</p>
-                  <p className="text-xs text-zinc-500">Credited after 2 confirmations, about 4 seconds</p>
+                  <p className="text-sm font-medium">USDC on {net.full}</p>
+                  <p className="text-xs text-zinc-500">{net.timing}</p>
                 </div>
               </div>
               <div className="mt-3 flex flex-col items-center gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-4 sm:flex-row sm:items-center">
-                <QrCode value={wallet} label="QR code of your USDC deposit address" />
+                <QrCode value={wallet} label={`QR code of your USDC deposit address on ${net.name}`} />
                 <div className="w-full min-w-0 flex-1">
-                  <CopyRow label="Your deposit address" value={wallet} wrap />
-                  <p className="mt-1 text-xs text-zinc-500">Scan with any wallet app, then pick USDC on Base Sepolia as the token and network.</p>
+                  <CopyRow label={`Your ${net.name} deposit address`} value={wallet} wrap />
+                  <p className="mt-1 text-xs text-zinc-500">Scan with any wallet app, then pick USDC on {net.full} as the token and network.</p>
                 </div>
               </div>
               <p className="mt-3 flex items-start gap-2 px-1 text-xs text-zinc-500">
                 <ShieldIcon />
-                Held by Amper, like your bank balance. Funds here can only move when you spend, convert or withdraw in Amper.
+                Held by Amper, like your bank balance. USDC on Base and Solana add up to one USDC balance.
               </p>
               <ol className="mt-5 space-y-3 text-sm text-zinc-400">
                 {[
                   <>
-                    Send USDC on Base Sepolia from any wallet, or get free test USDC from{" "}
+                    Send USDC on {net.full} from any wallet, or get free test USDC from{" "}
                     <a className="text-violet-300 hover:underline" href="https://faucet.circle.com/" target="_blank" rel="noreferrer">
                       Circle&apos;s faucet
-                    </a>
-                    .
+                    </a>{" "}
+                    (pick {net.faucet}).
                   </>,
                   <>Amper watches the chain and credits your USDC balance automatically.</>,
-                  <>Only send USDC on Base. Other tokens or networks won&apos;t be credited.</>,
+                  <>Only send USDC on {net.name} to this address. Other tokens or networks won&apos;t be credited.</>,
                 ].map((t, i) => (
                   <li key={i} className="flex gap-3">
                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[11px] text-zinc-300">{i + 1}</span>
@@ -1220,6 +1249,11 @@ function AddMoneyModal({
     </Modal>
   );
 }
+
+const NETWORKS = {
+  base: { name: "Base", full: "Base Sepolia", faucet: "Base Sepolia", color: "#0052ff", timing: "Credited after 2 confirmations, about 4 seconds" },
+  solana: { name: "Solana", full: "Solana devnet", faucet: "Solana Devnet", color: "#9945ff", timing: "Credited once finalized, about 15 seconds" },
+} as const;
 
 const RAILS: Record<(typeof FIAT)[number], string> = {
   AED: "Local UAE transfer to your Amper IBAN, usually instant.",

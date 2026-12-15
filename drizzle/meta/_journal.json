@@ -43,6 +43,13 @@
       "when": 1797327975802,
       "tag": "0005_withdrawals",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797340734136,
+      "tag": "0006_solana_deposits",
+      "breakpoints": true
     }
   ]
 }

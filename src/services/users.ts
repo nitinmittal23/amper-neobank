@@ -55,6 +55,20 @@ export async function ensureDepositWallet(db: DB, userId: string) {
   return (await getUser(db, userId))!.depositAddress!;
 }
 
+/** The user's Amper-owned Solana deposit wallet, created on first use. */
+export async function ensureSolanaDepositWallet(db: DB, userId: string) {
+  const user = await getUser(db, userId);
+  if (!user) throw new Error("User not found");
+  if (user.solanaDepositAddress) return user.solanaDepositAddress;
+  if (user.kycStatus !== "approved") throw new Error("Complete KYC before opening accounts");
+  const { walletId, address } = await getCustody().createSolanaDepositWallet(userId);
+  await db
+    .update(users)
+    .set({ solanaDepositAddress: address, solanaDepositWalletId: walletId })
+    .where(and(eq(users.id, userId), isNull(users.solanaDepositAddress)));
+  return (await getUser(db, userId))!.solanaDepositAddress!;
+}
+
 /** Issue bank details (fiat) or a deposit address (crypto). Requires approved KYC. */
 export async function getOrCreateDepositInstructions(db: DB, userId: string, currency: Currency) {
   const user = await getUser(db, userId);
@@ -116,5 +130,7 @@ const OPEN_ON_KYC: Currency[] = ["AED", "USD", "EUR", "USDC"];
 export async function openAllAccounts(db: DB, userId: string) {
   const user = await getUser(db, userId);
   if (!user || user.kycStatus !== "approved") return [];
-  return Promise.all(OPEN_ON_KYC.map((c) => getOrCreateDepositInstructions(db, userId, c)));
+  const opened = await Promise.all(OPEN_ON_KYC.map((c) => getOrCreateDepositInstructions(db, userId, c)));
+  await ensureSolanaDepositWallet(db, userId);
+  return opened;
 }

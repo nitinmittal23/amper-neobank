@@ -2,6 +2,8 @@ import { getDb } from "@/db/client";
 import { baseSepoliaClient } from "@/lib/chain";
 import { handle } from "@/lib/http";
 import { syncUsdcDeposits } from "@/services/chain";
+import { solanaDevnetReader } from "@/lib/solana";
+import { syncSolanaDeposits } from "@/services/solana";
 import { confirmCryptoWithdrawals } from "@/services/withdrawals";
 
 /**
@@ -31,6 +33,11 @@ async function runSync() {
   const db = getDb();
   const chain = baseSepoliaClient();
   const deposits = await syncUsdcDeposits(db, chain);
+  // Solana is best effort: an RPC hiccup there shouldn't stop Base deposits being credited.
+  const solana = await syncSolanaDeposits(db, solanaDevnetReader()).catch((err) => {
+    console.error("solana sync failed:", err);
+    return { credited: 0 };
+  });
   const { confirmed } = await confirmCryptoWithdrawals(db, chain);
-  return { ...deposits, withdrawalsConfirmed: confirmed };
+  return { ...deposits, credited: deposits.credited + solana.credited, solanaCredited: solana.credited, withdrawalsConfirmed: confirmed };
 }

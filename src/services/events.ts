@@ -85,14 +85,17 @@ async function apply(db: DB, provider: string, event: NormalizedEvent): Promise<
       const user = await userForCustomer(db, event.data.customerId);
       const currency = event.data.currency as Currency;
       const amount = toMinor(event.data.amount, currency);
-      const clearing = event.type === "deposit.fiat.completed" ? `${provider}:clearing` : "chain:clearing";
+      const network = "network" in event.data ? event.data.network : undefined;
+      // Each chain gets its own clearing account, so balances can be reconciled per chain.
+      const clearing =
+        event.type === "deposit.fiat.completed" ? `${provider}:clearing` : network === "solana" ? "solana:clearing" : "chain:clearing";
       await postEntry(db, {
         idempotencyKey: `${provider}:${event.id}`,
         kind: event.type,
         description: `Deposit ${event.data.amount} ${currency}`,
         metadata: {
           eventId: event.id,
-          ...("txHash" in event.data ? { txHash: event.data.txHash, from: event.data.from } : {}),
+          ...("txHash" in event.data ? { txHash: event.data.txHash, from: event.data.from, network: network ?? "base" } : {}),
         },
         lines: [
           { account: systemAccount(clearing, currency), amount: -amount, currency },

@@ -24,6 +24,9 @@ export const users = pgTable("users", {
   /** Amper-owned deposit wallet (Privy server wallet). Only Amper can move funds out. */
   depositAddress: text("deposit_address").unique(),
   depositWalletId: text("deposit_wallet_id"),
+  /** Amper-owned Solana wallet for USDC deposits on Solana. */
+  solanaDepositAddress: text("solana_deposit_address").unique(),
+  solanaDepositWalletId: text("solana_deposit_wallet_id"),
   /** Order in which card spend draws from balances. */
   spendOrder: jsonb("spend_order").$type<string[]>().notNull().default(["USD", "USDC", "AED", "EUR", "EURC"]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -173,5 +176,7 @@ export const withdrawals = pgTable(
 export const chainCursors = pgTable("chain_cursors", {
   id: text("id").primaryKey(),
   lastBlock: bigint("last_block", { mode: "bigint" }).notNull(),
+  /** Solana cursors track the newest signature seen instead of a block. */
+  lastSignature: text("last_signature"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

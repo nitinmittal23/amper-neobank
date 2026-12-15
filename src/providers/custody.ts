@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { getBase58Decoder } from "@solana/kit";
 import { encodeFunctionData, erc20Abi, getAddress } from "viem";
 import { baseSepolia } from "viem/chains";
 import { BASE_SEPOLIA_USDC, baseSepoliaClient } from "@/lib/chain";
@@ -12,6 +13,8 @@ import { privy, privyEnabled } from "@/lib/privy-client";
 export type CustodyProvider = {
   name: string;
   createDepositWallet(userId: string): Promise<{ walletId: string; address: string }>;
+  /** A second Amper-owned wallet, on Solana, for USDC deposits there. */
+  createSolanaDepositWallet(userId: string): Promise<{ walletId: string; address: string }>;
   /**
    * Send USDC (minor units, 6 decimals) from a custody wallet on Base Sepolia.
    * `simulated` means nothing went on chain (local mode), so confirm at once.
@@ -37,6 +40,17 @@ const privyCustody: CustodyProvider = {
         idempotency_key: `amper-deposit-${userId}`,
       });
     return { walletId: wallet.id, address: getAddress(wallet.address) };
+  },
+  async createSolanaDepositWallet(userId) {
+    const wallet = await privy()
+      .wallets()
+      .create({
+        chain_type: "solana",
+        display_name: `Amper Solana deposits ${userId}`,
+        external_id: `amper-sol-deposit-${userId}`,
+        idempotency_key: `amper-sol-deposit-${userId}`,
+      });
+    return { walletId: wallet.id, address: wallet.address };
   },
   async sendUsdc({ walletId, to, amount, reference }) {
     const res = await privy()
@@ -67,6 +81,10 @@ const mockCustody: CustodyProvider = {
   async createDepositWallet(userId) {
     const hex = createHash("sha256").update(`amper-deposit-${userId}`).digest("hex").slice(0, 40);
     return { walletId: `mock-${userId}`, address: getAddress(`0x${hex}`) };
+  },
+  async createSolanaDepositWallet(userId) {
+    const bytes = createHash("sha256").update(`amper-sol-deposit-${userId}`).digest();
+    return { walletId: `mock-sol-${userId}`, address: getBase58Decoder().decode(bytes) };
   },
   async sendUsdc({ reference }) {
     return { txHash: `0x${createHash("sha256").update(reference).digest("hex")}`, simulated: true };
