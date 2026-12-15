@@ -11,16 +11,20 @@
     "typecheck": "tsc --noEmit",
     "db:up": "docker compose up -d db",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "watch:deposits": "tsx --env-file=.env.local --tsconfig tsconfig.json scripts/watch-deposits.ts"
   },
   "dependencies": {
     "@privy-io/node": "^0.43.0",
     "@privy-io/react-auth": "^3.53.1",
+    "@solana/kit": "^5.5.1",
     "drizzle-orm": "^0.45.4",
+    "lithic": "^0.151.0",
     "next": "16.5.1",
     "postgres": "^4.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "viem": "^2.58.13",
     "zod": "^4.6.7"
   },
   "devDependencies": {

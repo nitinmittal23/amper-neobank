@@ -114,3 +114,26 @@ export const cards = pgTable("cards", {
   status: text("status").notNull().default("active"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Card purchases as the user sees them: one row per authorization. */
+export const cardTransactions = pgTable("card_transactions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  cardId: uuid("card_id").notNull().references(() => cards.id),
+  /** Our id; also the ledger hold reference `card-auth:<authId>`. */
+  authId: text("auth_id").notNull().unique(),
+  providerTxId: text("provider_tx_id"),
+  merchant: text("merchant").notNull(),
+  amountCents: bigint("amount_cents", { mode: "bigint" }).notNull(),
+  /** pending | settled | voided | declined */
+  status: text("status").notNull(),
+  declineReason: text("decline_reason"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** How far the chain watcher has scanned, per network and token. */
+export const chainCursors = pgTable("chain_cursors", {
+  id: text("id").primaryKey(),
+  lastBlock: bigint("last_block", { mode: "bigint" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

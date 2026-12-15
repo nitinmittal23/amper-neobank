@@ -11,7 +11,8 @@ Fiat & crypto in one account. A sandbox prototype of a hybrid neobank: users hol
 | Web app + API | Next.js (App Router), TypeScript, Tailwind | |
 | Database + ledger | Postgres, Drizzle ORM, double-entry ledger in `src/lib/ledger.ts` | |
 | Bank accounts, KYC, ramps | Mock Due (`src/providers/mock/due.ts`) | Due sandbox API |
-| Cards | Mock Lithic (`src/providers/mock/lithic.ts`) | Lithic sandbox API |
+| Cards | Lithic sandbox when `LITHIC_API_KEY` is set (`src/providers/lithic.ts`), otherwise a mock | |
+| Crypto deposits | Real USDC on Base Sepolia, watched by `src/services/chain.ts` | |
 | Login + wallets | Privy email login + embedded wallet on Base Sepolia (falls back to a local form without keys) | |
 
 ## Run it locally
@@ -26,7 +27,9 @@ npm run db:migrate
 npm run dev          # http://localhost:3000
 ```
 
-Then open an account, approve KYC (sandbox button), get AED details, simulate a deposit, convert to USDC, issue a card and simulate a purchase.
+Then open an account, approve KYC (sandbox button), get AED details, simulate a deposit, convert to USDC, issue a card and make a test purchase.
+
+**Real USDC deposits.** Sign in with Privy, open Add money → Crypto, and send Base Sepolia USDC to the address shown (free test USDC: https://faucet.circle.com). While the app is open it scans the chain every 8 seconds and credits after 2 confirmations. To watch without the browser open: `npm run watch:deposits`.
 
 ```bash
 npm test             # ledger + flow tests on in-memory Postgres (PGlite)
@@ -48,7 +51,8 @@ Every balance lives in the ledger. Providers only move money and report back by 
 | Bank deposit (`deposit.fiat.completed`) | `system:due:clearing` → `user:<id>:<fiat>` |
 | Crypto deposit (`deposit.crypto.confirmed`) | `system:chain:clearing` → `user:<id>:USDC` |
 | Convert | Hold source, then user → `system:fx:<from>`, `system:fx:<to>` → user |
-| Card authorization | Hold on `user:<id>:USDC` (USD cents × 10⁴) or decline |
+| USDC sent to the user's wallet | Watcher sees the `Transfer` log → `system:chain:clearing` → `user:<id>:USDC` (keyed by tx hash + log index) |
+| Card authorization | Amper checks the ledger and holds on `user:<id>:USDC` (USD cents × 10⁴) or declines, then sends the authorization to Lithic |
 | Card clearing | Settle hold: user → `system:card:settlement:USDC` |
 | Card reversal | Release hold |
 

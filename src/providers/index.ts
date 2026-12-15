@@ -1,16 +1,16 @@
+import { lithicIssuer } from "./lithic";
 import { mockDue } from "./mock/due";
 import { mockLithic } from "./mock/lithic";
 import type { CardIssuer, RampProvider } from "./types";
 
 /**
- * PROVIDER_MODE=mock (default) uses in-process fakes. Real Due and Lithic
- * adapters go here once sandbox keys arrive; they implement the same
- * interfaces, so nothing else changes.
+ * Each provider is real when its key is set, otherwise an in-process mock.
+ * The Due adapter is still mock-only until its sandbox keys arrive.
  */
 export function getProviders(): { ramp: RampProvider; cards: CardIssuer } {
-  const mode = process.env.PROVIDER_MODE ?? "mock";
-  if (mode !== "mock") {
-    throw new Error(`PROVIDER_MODE=${mode} is not implemented yet. Add the real adapter in src/providers/.`);
-  }
-  return { ramp: mockDue, cards: mockLithic };
+  const lithicKey = process.env.LITHIC_API_KEY;
+  return {
+    ramp: mockDue,
+    cards: lithicKey && process.env.CARD_PROVIDER !== "mock" ? lithicIssuer(lithicKey) : mockLithic,
+  };
 }

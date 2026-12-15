@@ -25,17 +25,25 @@ export type Quote = {
   expiresAt: Date;
 };
 
-/** The card issuer (Lithic in sandbox; Rain, Reap or Bridge + Stripe later). */
+export type IssuerAuthResult = { providerTxId: string; approved: boolean; result: string };
+
+/**
+ * The card issuer (Lithic sandbox now; Rain, Reap or Bridge + Stripe later).
+ * In sandbox we drive purchases ourselves with the issuer's simulate API.
+ */
 export interface CardIssuer {
   name: string;
   createCard(input: { userId: string }): Promise<{ providerCardId: string; last4: string }>;
+  simulateAuthorization(input: { providerCardId: string; amountCents: number; merchant: string }): Promise<IssuerAuthResult>;
+  simulateClearing(input: { providerTxId: string; amountCents: number }): Promise<void>;
+  simulateVoid(input: { providerTxId: string; amountCents: number }): Promise<void>;
 }
 
 /** Webhook events after each provider's payload has been normalized. */
 export type NormalizedEvent =
   | { id: string; type: "kyc.approved"; data: { customerId: string } }
   | { id: string; type: "deposit.fiat.completed"; data: { customerId: string; currency: Currency; amount: string } }
-  | { id: string; type: "deposit.crypto.confirmed"; data: { customerId: string; currency: Currency; amount: string; txHash: string } }
+  | { id: string; type: "deposit.crypto.confirmed"; data: { customerId: string; currency: Currency; amount: string; txHash: string; from?: string } }
   | { id: string; type: "card.authorization"; data: { providerCardId: string; authId: string; amountCents: string } }
   | { id: string; type: "card.clearing"; data: { providerCardId: string; authId: string; amountCents: string } }
   | { id: string; type: "card.reversal"; data: { providerCardId: string; authId: string } };

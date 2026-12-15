@@ -81,7 +81,10 @@ async function apply(db: DB, provider: string, event: NormalizedEvent): Promise<
         idempotencyKey: `${provider}:${event.id}`,
         kind: event.type,
         description: `Deposit ${event.data.amount} ${currency}`,
-        metadata: { eventId: event.id, ...("txHash" in event.data ? { txHash: event.data.txHash } : {}) },
+        metadata: {
+          eventId: event.id,
+          ...("txHash" in event.data ? { txHash: event.data.txHash, from: event.data.from } : {}),
+        },
         lines: [
           { account: systemAccount(clearing, currency), amount: -amount, currency },
           { account: userAccount(user.id, currency), amount, currency },

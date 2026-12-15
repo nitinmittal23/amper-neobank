@@ -13,9 +13,6 @@ import { handleEvent } from "@/services/events";
 const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("approve-kyc"), customerId: z.string() }),
   z.object({ action: z.literal("deposit"), customerId: z.string(), currency: z.enum(CURRENCY_CODES), amount: z.string() }),
-  z.object({ action: z.literal("card-auth"), providerCardId: z.string(), amountCents: z.string() }),
-  z.object({ action: z.literal("card-clear"), providerCardId: z.string(), authId: z.string(), amountCents: z.string() }),
-  z.object({ action: z.literal("card-reverse"), providerCardId: z.string(), authId: z.string() }),
 ]);
 
 export async function POST(req: Request) {
@@ -41,19 +38,6 @@ export async function POST(req: Request) {
               data: { customerId: input.customerId, currency: input.currency, amount: input.amount },
             });
       }
-      case "card-auth": {
-        const authId = `auth_${randomUUID()}`;
-        const result = await handleEvent(db, "lithic", {
-          id,
-          type: "card.authorization",
-          data: { providerCardId: input.providerCardId, authId, amountCents: input.amountCents },
-        });
-        return { ...result, authId };
-      }
-      case "card-clear":
-        return handleEvent(db, "lithic", { id, type: "card.clearing", data: input });
-      case "card-reverse":
-        return handleEvent(db, "lithic", { id, type: "card.reversal", data: input });
     }
   });
 }

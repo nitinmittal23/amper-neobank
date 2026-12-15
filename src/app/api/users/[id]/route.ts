@@ -3,8 +3,9 @@ import { getDb } from "@/db/client";
 import { depositInstructions } from "@/db/schema";
 import { handle } from "@/lib/http";
 import { authorize } from "@/lib/privy";
+import { listActivity } from "@/services/activity";
 import { getBalances } from "@/services/balances";
-import { listCards } from "@/services/cards";
+import { listCards, listCardTransactions } from "@/services/cards";
 import { getUser } from "@/services/users";
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -19,6 +20,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       balances: await getBalances(db, id),
       depositInstructions: await db.select().from(depositInstructions).where(eq(depositInstructions.userId, id)),
       cards: await listCards(db, id),
+      cardTransactions: await listCardTransactions(db, id),
+      activity: await listActivity(db, id),
     };
   });
 }
