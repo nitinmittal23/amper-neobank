@@ -1,6 +1,6 @@
 import type { DB } from "@/db/types";
 import { getBalance, type HoldLeg, type Line, systemAccount, userAccount } from "@/lib/ledger";
-import { CURRENCIES, CURRENCY_CODES, type Currency, isCurrency, RATE_SCALE } from "@/lib/money";
+import { CURRENCIES, CURRENCY_CODES, type Currency, fromMinor, isCurrency, RATE_SCALE } from "@/lib/money";
 import { mockRateE8 } from "@/providers/mock/rates";
 
 /** Purchases settle in USD cents. Default: no-FX balances first, then the rest. */
@@ -11,7 +11,7 @@ const usdPerUnitE8 = (c: Currency) => mockRateE8(c, "USD");
 const pow10 = (c: Currency) => 10n ** BigInt(CURRENCIES[c].decimals);
 
 /** Whole USD cents that `amount` (minor units of `c`) is worth, rounded down. */
-const toUsdCents = (amount: bigint, c: Currency) => (amount * usdPerUnitE8(c) * 100n) / (RATE_SCALE * pow10(c));
+export const toUsdCents = (amount: bigint, c: Currency) => (amount * usdPerUnitE8(c) * 100n) / (RATE_SCALE * pow10(c));
 
 /** Minor units of `c` needed to cover `cents`, rounded up so Amper is never short. */
 const fromUsdCents = (cents: bigint, c: Currency) => {
@@ -89,4 +89,19 @@ export function clearingLines(
     }
   }
   return lines;
+}
+
+/**
+ * What a card purchase of `amountCents` would take from each balance right
+ * now, using the same plan the authorization uses. `legs` is null when all
+ * balances together fall short.
+ */
+export async function previewSpend(db: DB, userId: string, spendOrder: unknown, amountCents: bigint) {
+  const order = normalizeSpendOrder(spendOrder);
+  const legs = await planSpend(db, userId, order, amountCents);
+  return {
+    amountCents: amountCents.toString(),
+    covered: legs !== null,
+    legs: (legs ?? []).map((l) => ({ currency: l.currency, amount: fromMinor(l.amount, l.currency), usdCents: l.usdCents.toString() })),
+  };
 }

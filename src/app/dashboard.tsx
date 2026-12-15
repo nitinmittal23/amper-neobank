@@ -27,7 +27,20 @@ const FIAT = ["AED", "USD", "EUR"] as const;
 const CRYPTO = ["USDC", "EURC"] as const;
 const ALL = [...FIAT, ...CRYPTO];
 
-type Balance = { currency: string; kind: string; ledger: string; held: string; available: string; usdValue: string };
+type Balance = {
+  currency: string;
+  kind: string;
+  group: "bank" | "wallet";
+  ledger: string;
+  held: string;
+  available: string;
+  usdValue: string;
+  availableUsd: string;
+  heldUsd: string;
+  spendableCents: string;
+};
+type Summary = { total: string; available: string; held: string; bank: string; wallet: string; spendable: string };
+type SpendPreview = { amountCents: string; covered: boolean; legs: { currency: string; amount: string; usdCents: string }[] };
 type Instructions = { id: string; currency: string; provider: string; details: Record<string, string> };
 type Card = { id: string; providerCardId: string; last4: string; status: string; provider: string };
 type CardTx = {
@@ -50,6 +63,7 @@ type ActivityItem = {
 type Account = {
   user: { id: string; name: string; email: string; kycStatus: string; providerCustomerId: string; walletAddress: string | null; depositAddress: string | null; spendOrder: string[] };
   balances: Balance[];
+  summary: Summary;
   depositInstructions: Instructions[];
   cards: Card[];
   cardTransactions: CardTx[];
@@ -433,9 +447,9 @@ function Home({
   openModal: (m: ModalName) => void;
   goTo: (v: View) => void;
 }) {
-  const { user, balances } = account;
+  const { user, summary } = account;
   const kycApproved = user.kycStatus === "approved";
-  const total = balances.reduce((s, b) => s + Number(b.usdValue), 0);
+  const total = Number(summary.total);
   const firstName = user.name.split(" ")[0];
   const card = account.cards[0];
 
@@ -473,9 +487,17 @@ function Home({
             <p className="mt-2 text-6xl font-semibold tracking-[-0.04em] sm:text-7xl">
               <BigMoney value={total} />
             </p>
-            <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/[0.04] px-3 py-1 text-xs text-zinc-500">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Across 5 balances in USD, at sandbox rates
-            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.04] px-3 py-1 text-zinc-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> {money(summary.available, "USD")} available
+              </span>
+              {Number(summary.held) > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-300/10 px-3 py-1 text-amber-200">
+                  <ClockIcon /> {money(summary.held, "USD")} on hold for card payments
+                </span>
+              )}
+              <span className="text-zinc-600">All balances in USD at sandbox rates</span>
+            </div>
             <div className="mt-8 flex gap-6">
               <ActionButton primary icon={<PlusIcon />} label="Add money" disabled={!kycApproved} onClick={() => openModal("add")} />
               <ActionButton icon={<SwapIcon />} label="Convert" disabled={!kycApproved} onClick={() => openModal("convert")} />
@@ -489,7 +511,9 @@ function Home({
             </div>
           </section>
 
-          <AssetsPanel balances={balances} total={total} />
+          <Allocation summary={summary} />
+          <BalanceGroup account={account} group="bank" />
+          <BalanceGroup account={account} group="wallet" />
         </div>
 
         <div className="space-y-6 lg:col-span-5">
@@ -515,44 +539,108 @@ function Home({
   );
 }
 
-function AssetsPanel({ balances, total }: { balances: Balance[]; total: number }) {
-  const ordered = ALL.map((c) => balances.find((b) => b.currency === c)).filter(Boolean) as Balance[];
+const GROUPS = {
+  bank: {
+    title: "Bank accounts",
+    blurb: "AED, USD and EUR accounts in your name, held with our banking partner.",
+    currencies: FIAT as readonly string[],
+    color: "#60a5fa",
+  },
+  wallet: {
+    title: "Crypto wallet",
+    blurb: "Stablecoins Amper holds for you on Base. Only Amper can move them.",
+    currencies: CRYPTO as readonly string[],
+    color: "#a78bfa",
+  },
+} as const;
+
+/** How the total splits between bank accounts and the crypto wallet. */
+function Allocation({ summary }: { summary: Summary }) {
+  const total = Number(summary.total);
+  const parts = (["bank", "wallet"] as const).map((g) => ({ g, value: Number(summary[g]) }));
   return (
-    <Panel flush className="rise" >
-      <div className="flex items-center justify-between px-6 pt-6">
-        <h2 className="font-semibold tracking-tight">Assets</h2>
-        <span className="text-xs text-zinc-500">Allocation</span>
-      </div>
-      <div className="mx-6 mt-4 flex h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+    <div className="rise px-1">
+      <div className="flex h-2 overflow-hidden rounded-full bg-white/[0.06]">
         {total > 0 &&
-          ordered.map((b) => (
-            <div
-              key={b.currency}
-              style={{ width: `${(Number(b.usdValue) / total) * 100}%`, background: CURRENCY_META[b.currency]?.color }}
-              className="h-full first:rounded-l-full last:rounded-r-full"
-            />
+          parts.map(({ g, value }) => (
+            <div key={g} style={{ width: `${(value / total) * 100}%`, background: GROUPS[g].color }} className="h-full" />
           ))}
       </div>
+      <div className="mt-3 flex justify-between text-xs">
+        {parts.map(({ g, value }) => (
+          <span key={g} className="inline-flex items-center gap-1.5 text-zinc-400">
+            <span className="h-2 w-2 rounded-full" style={{ background: GROUPS[g].color }} />
+            {GROUPS[g].title}
+            <span className="font-medium text-white tabular">{money(value, "USD")}</span>
+            {total > 0 && <span className="text-zinc-600 tabular">{((value / total) * 100).toFixed(0)}%</span>}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** A short hint that tells the user which account a balance lives in. */
+function accountHint(account: Account, currency: string) {
+  const d = account.depositInstructions.find((i) => i.currency === currency)?.details;
+  if (!d) return null;
+  if (d.iban) return `IBAN •••• ${d.iban.replace(/\s/g, "").slice(-4)}`;
+  if (d.accountNumber) return `Account •••• ${d.accountNumber.slice(-4)}`;
+  return null;
+}
+
+function BalanceGroup({ account, group }: { account: Account; group: "bank" | "wallet" }) {
+  const meta = GROUPS[group];
+  const rows = meta.currencies.map((c) => account.balances.find((b) => b.currency === c)).filter(Boolean) as Balance[];
+  const subtotal = Number(account.summary[group]);
+  const address = account.user.depositAddress;
+  return (
+    <Panel flush className="rise">
+      <div className="flex items-start justify-between gap-4 px-6 pt-6">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 font-semibold tracking-tight">
+            <span className="h-2 w-2 rounded-full" style={{ background: meta.color }} />
+            {meta.title}
+          </h2>
+          <p className="mt-1 text-xs text-zinc-500">{meta.blurb}</p>
+          {group === "wallet" && address && (
+            <a
+              href={`${EXPLORER}/address/${address}`}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#0052ff]/15 px-2 py-0.5 text-[11px] font-medium text-blue-300 hover:text-blue-200"
+            >
+              Base Sepolia · {shortAddress(address)}
+            </a>
+          )}
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="text-lg font-semibold tracking-tight tabular">{money(subtotal, "USD")}</p>
+          <p className="text-[11px] text-zinc-500">subtotal</p>
+        </div>
+      </div>
       <ul className="mt-3 pb-2">
-        {ordered.map((b) => {
-          const meta = CURRENCY_META[b.currency];
-          const share = total > 0 ? (Number(b.usdValue) / total) * 100 : 0;
+        {rows.map((b) => {
+          const m = CURRENCY_META[b.currency];
+          const hint = group === "bank" ? accountHint(account, b.currency) : m?.network ? `${m.network} network` : null;
+          const held = Number(b.held) > 0;
           return (
             <li key={b.currency} className="flex items-center gap-4 px-6 py-3.5 transition hover:bg-white/[0.02]">
               <CurrencyBadge currency={b.currency} />
               <div className="min-w-0 flex-1">
-                <p className="flex items-center gap-2 text-sm font-medium">
-                  {meta?.name ?? b.currency}
-                  {meta?.network && (
-                    <span className="rounded-full bg-[#0052ff]/15 px-2 py-0.5 text-[10px] font-medium text-blue-300">{meta.network}</span>
-                  )}
-                </p>
+                <p className="text-sm font-medium">{m?.name ?? b.currency}</p>
                 <p className="text-xs text-zinc-500">
-                  {Number(b.held) > 0 ? <span className="text-amber-300">{money(b.held, b.currency)} on hold</span> : `${share.toFixed(1)}% of total`}
+                  {held ? (
+                    <span className="text-amber-300">
+                      {money(b.available, b.currency)} available · {money(b.held, b.currency)} on hold
+                    </span>
+                  ) : (
+                    hint ?? b.currency
+                  )}
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-sm font-medium tabular">{money(b.available, b.currency)}</p>
+                <p className="text-sm font-medium tabular">{money(b.ledger, b.currency)}</p>
                 <p className="text-xs text-zinc-500 tabular">≈ {money(b.usdValue, "USD")}</p>
               </div>
             </li>
@@ -601,10 +689,7 @@ function CardView({ account, sandbox, run, openModal }: { account: Account; sand
         <GetCard account={account} run={run} kycApproved={kycApproved} />
       </div>
     );
-  const spendable = account.balances.reduce(
-    (s, b) => s + (Number(b.ledger) > 0 ? (Number(b.available) / Number(b.ledger)) * Number(b.usdValue) : 0),
-    0,
-  );
+  const spendable = Number(account.summary.spendable);
   const spent = account.cardTransactions.filter((t) => t.status === "settled").reduce((s, t) => s + Number(t.amountCents) / 100, 0);
   const pending = account.cardTransactions.filter((t) => t.status === "pending").reduce((s, t) => s + Number(t.amountCents) / 100, 0);
   const cardOnly = { ...account, activity: [] };
@@ -673,7 +758,11 @@ function SpendOrder({ account, run }: { account: Account; run: Run }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-semibold tracking-tight">Spend from</h3>
-          <p className="mt-1 text-xs text-zinc-500">Purchases draw from the top first. Balances in other currencies convert at the moment you pay.</p>
+          <p className="mt-1 text-xs text-zinc-500">
+            Your card can spend up to <span className="font-medium text-white tabular">{money(account.summary.spendable, "USD")}</span>, everything you
+            have across bank accounts and wallet. Each purchase takes from the top balance first; if that isn&apos;t enough, the rest comes from the
+            next one down. Other currencies convert to USD at the moment you pay.
+          </p>
         </div>
         {dirty && (
           <Button
@@ -697,8 +786,13 @@ function SpendOrder({ account, run }: { account: Account; run: Run }) {
               <span className="w-4 text-center text-xs text-zinc-600 tabular">{i + 1}</span>
               <CurrencyBadge currency={c} size="sm" />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{c}</p>
-                <p className="text-[11px] text-zinc-500 tabular">{money(b?.available ?? "0", c)} available</p>
+                <p className="text-sm font-medium">
+                  {c} <span className="text-[11px] font-normal text-zinc-600">{b?.group === "wallet" ? "Wallet" : "Bank"}</span>
+                </p>
+                <p className="text-[11px] text-zinc-500 tabular">
+                  {money(b?.available ?? "0", c)} available
+                  {c !== "USD" && c !== "USDC" && b && Number(b.available) > 0 && ` ≈ ${money(b.availableUsd, "USD")}`}
+                </p>
               </div>
               <div className="flex gap-1">
                 <button
@@ -1372,7 +1466,27 @@ function PurchaseModal({ open, onClose, account, run }: { open: boolean; onClose
   const [merchant, setMerchant] = useState("Blue Bottle Coffee");
   const [amount, setAmount] = useState("12.50");
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ amount: string; data: SpendPreview } | null>(null);
   const card = account.cards[0];
+  const userId = account.user.id;
+  const balancesKey = account.balances.map((b) => b.available).join();
+
+  const validAmount = /^\d+(\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
+
+  useEffect(() => {
+    if (!open || !validAmount) return;
+    let live = true;
+    const t = setTimeout(() => {
+      api<SpendPreview>(`/api/users/${userId}/spend-preview?amount=${amount}`)
+        .then((data) => live && setPreview({ amount, data }))
+        .catch(() => live && setPreview(null));
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [open, amount, validAmount, userId, balancesKey]);
+
   if (!card) return null;
   return (
     <Modal open={open} onClose={onClose} title="Test purchase" subtitle={`Sandbox purchase on card •••• ${card.last4}`}>
@@ -1413,6 +1527,7 @@ function PurchaseModal({ open, onClose, account, run }: { open: boolean; onClose
           ))}
         </div>
       </div>
+      {validAmount && preview?.amount === amount && <SpendBreakdown preview={preview.data} spendable={account.summary.spendable} />}
       <Button
         variant="accent"
         className="mt-6 w-full py-3.5"
@@ -1432,6 +1547,31 @@ function PurchaseModal({ open, onClose, account, run }: { open: boolean; onClose
         Pay {money(amount || "0", "USD")}
       </Button>
     </Modal>
+  );
+}
+
+/** Which balances a purchase will draw from, in spend order, before the user pays. */
+function SpendBreakdown({ preview, spendable }: { preview: SpendPreview; spendable: string }) {
+  if (!preview.covered)
+    return (
+      <div className="mt-4 rounded-2xl border border-red-400/20 bg-red-400/[0.06] px-4 py-3 text-xs text-red-200">
+        Not enough across all your balances. Your card can spend up to {money(spendable, "USD")} in total, so this would be declined.
+      </div>
+    );
+  const split = preview.legs.length > 1;
+  return (
+    <div className="mt-4 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-4 py-3">
+      <p className="text-xs text-zinc-500">{split ? "No single balance covers this, so it's split:" : "Paid from"}</p>
+      <ul className="mt-2 space-y-1.5">
+        {preview.legs.map((l) => (
+          <li key={l.currency} className="flex items-center gap-2 text-sm">
+            <CurrencyBadge currency={l.currency} size="sm" />
+            <span className="flex-1 tabular">{money(l.amount, l.currency)}</span>
+            <span className="text-xs text-zinc-500 tabular">{money(Number(l.usdCents) / 100, "USD")}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
