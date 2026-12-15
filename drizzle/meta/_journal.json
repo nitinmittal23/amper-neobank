@@ -36,6 +36,13 @@
       "when": 1797327314226,
       "tag": "0004_custody_and_spend_order",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797327975802,
+      "tag": "0005_withdrawals",
+      "breakpoints": true
     }
   ]
 }

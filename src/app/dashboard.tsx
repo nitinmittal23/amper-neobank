@@ -54,6 +54,7 @@ type Account = {
   cards: Card[];
   cardTransactions: CardTx[];
   activity: ActivityItem[];
+  withdrawals: Withdrawal[];
 };
 
 let authHeaders: () => Promise<Record<string, string>> = async () => ({});
@@ -72,7 +73,18 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 
 type Notify = (message: string, tone?: "success" | "error") => void;
 type Run = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-type ModalName = "add" | "receive" | "convert" | "purchase";
+type ModalName = "add" | "receive" | "convert" | "purchase" | "send";
+type Withdrawal = {
+  id: string;
+  rail: "bank" | "crypto";
+  currency: string;
+  amount: string;
+  destination: Record<string, string>;
+  status: "pending" | "completed" | "failed";
+  providerRef: string | null;
+  failureReason: string | null;
+  createdAt: string;
+};
 type View = "home" | "card" | "activity";
 
 export function Dashboard({ sandbox }: { sandbox: boolean }) {
@@ -227,6 +239,7 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
       />
       <ConvertModal open={modal === "convert"} onClose={() => setModal(null)} account={acct} run={run} />
       <PurchaseModal open={modal === "purchase"} onClose={() => setModal(null)} account={acct} run={run} />
+      <SendModal key={modal === "send" ? "send-open" : "send"} open={modal === "send"} onClose={() => setModal(null)} account={acct} run={run} />
       {toast && <Toast message={toast.message} tone={toast.tone} onDone={() => setToast(null)} />}
     </div>
   );
@@ -458,7 +471,7 @@ function Home({
             <div className="mt-8 flex gap-6">
               <ActionButton primary icon={<PlusIcon />} label="Add money" disabled={!kycApproved} onClick={() => openModal("add")} />
               <ActionButton icon={<SwapIcon />} label="Convert" disabled={!kycApproved} onClick={() => openModal("convert")} />
-              <ActionButton icon={<QrIcon />} label="Receive" disabled={!kycApproved} onClick={() => openModal("receive")} />
+              <ActionButton icon={<ArrowUpIcon />} label="Send" disabled={!kycApproved} onClick={() => openModal("send")} />
               <ActionButton
                 icon={<CardIcon />}
                 label={sandbox && card ? "Pay" : "Card"}
@@ -718,7 +731,10 @@ function ActivityView({ account, sandbox, run }: { account: Account; sandbox: bo
   );
 }
 
-type FeedItem = { type: "ledger"; at: string; item: ActivityItem } | { type: "card"; at: string; item: CardTx };
+type FeedItem =
+  | { type: "ledger"; at: string; item: ActivityItem }
+  | { type: "card"; at: string; item: CardTx }
+  | { type: "withdrawal"; at: string; item: Withdrawal };
 
 const dayLabel = (iso: string) => {
   const d = new Date(iso);
@@ -746,10 +762,11 @@ function Feed({
 }) {
   const feed = useMemo<FeedItem[]>(() => {
     const ledger: FeedItem[] = account.activity
-      .filter((a) => a.kind !== "card.clearing")
+      .filter((a) => a.kind !== "card.clearing" && a.kind !== "withdrawal")
       .map((item) => ({ type: "ledger", at: item.createdAt, item }));
     const cards: FeedItem[] = account.cardTransactions.map((item) => ({ type: "card", at: item.createdAt, item }));
-    return [...ledger, ...cards].sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
+    const outs: FeedItem[] = (account.withdrawals ?? []).map((item) => ({ type: "withdrawal", at: item.createdAt, item }));
+    return [...ledger, ...cards, ...outs].sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
   }, [account, limit]);
 
   if (feed.length === 0)
@@ -777,12 +794,62 @@ function Feed({
     rows.push(
       f.type === "ledger" ? (
         <LedgerRow key={f.item.id} item={f.item} />
-      ) : (
+      ) : f.type === "card" ? (
         <CardRow key={f.item.id} tx={f.item} account={account} sandbox={sandbox} run={run} />
+      ) : (
+        <WithdrawalRow key={f.item.id} w={f.item} sandbox={sandbox} run={run} />
       ),
     );
   }
   return <ul className="mt-2">{rows}</ul>;
+}
+
+function WithdrawalRow({ w, sandbox, run }: { w: Withdrawal; sandbox: boolean; run: Run }) {
+  const d = w.destination;
+  const to =
+    w.rail === "crypto"
+      ? `To ${shortAddress(d.address ?? "")}`
+      : `To ${d.accountName ?? "bank"} · ${d.iban ? `••${d.iban.slice(-4)}` : `••${(d.accountNumber ?? "").slice(-4)}`}`;
+  const act = (action: "payout-complete" | "payout-fail") =>
+    run(() => api("/api/sandbox", { action, payoutId: w.providerRef }), action === "payout-complete" ? "Withdrawal completed" : "Withdrawal rejected, money returned");
+  return (
+    <li className="px-6 py-3.5 transition hover:bg-white/[0.02]">
+      <div className="flex items-center gap-4">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-400/10 text-sky-300">
+          <ArrowUpIcon />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{w.rail === "crypto" ? "USDC sent" : `${w.currency} withdrawal`}</p>
+          <p className="truncate text-xs text-zinc-500">
+            {w.status === "pending" && <span className="text-amber-300">{w.rail === "crypto" ? "Confirming on chain" : "Processing"} · </span>}
+            {w.status === "failed" && <span className="text-red-300">Failed, {(w.failureReason ?? "").replaceAll("_", " ")}, money returned · </span>}
+            {to}
+            {w.rail === "crypto" && w.providerRef?.startsWith("0x") && w.status !== "failed" && (
+              <>
+                {" · "}
+                <a className="text-violet-300 hover:underline" href={`${EXPLORER}/tx/${w.providerRef}`} target="_blank" rel="noreferrer">
+                  View on Basescan
+                </a>
+              </>
+            )}
+          </p>
+        </div>
+        <p className={cx("text-sm font-medium tabular", w.status === "failed" ? "text-zinc-600 line-through" : "text-white")}>
+          {money(-Number(w.amount) / 10 ** (w.currency === "USDC" || w.currency === "EURC" ? 6 : 2), w.currency)}
+        </p>
+      </div>
+      {sandbox && w.rail === "bank" && w.status === "pending" && w.providerRef && (
+        <div className="mt-2.5 flex gap-2 pl-14">
+          <button className="rounded-full bg-white px-3 py-1 text-xs font-medium text-zinc-950 hover:bg-zinc-200" onClick={() => act("payout-complete")}>
+            Bank confirms
+          </button>
+          <button className="rounded-full border border-white/10 px-3 py-1 text-xs font-medium text-zinc-300 hover:bg-white/[0.06]" onClick={() => act("payout-fail")}>
+            Bank rejects
+          </button>
+        </div>
+      )}
+    </li>
+  );
 }
 
 const when = (iso: string) =>
@@ -1171,6 +1238,128 @@ function CurrencySelect({ value, onChange }: { value: string; onChange: (v: stri
   );
 }
 
+function SendModal({ open, onClose, account, run }: { open: boolean; onClose: () => void; account: Account; run: Run }) {
+  const [tab, setTab] = useState<"bank" | "crypto">("bank");
+  const [currency, setCurrency] = useState<(typeof FIAT)[number]>("AED");
+  const [amount, setAmount] = useState("");
+  const [accountName, setAccountName] = useState(account.user.name);
+  const [iban, setIban] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [routingNumber, setRoutingNumber] = useState("");
+  const [address, setAddress] = useState("");
+  const [busy, setBusy] = useState(false);
+  const cur = tab === "crypto" ? "USDC" : currency;
+  const available = account.balances.find((b) => b.currency === cur)?.available ?? "0";
+  const ready =
+    Number(amount) > 0 &&
+    (tab === "crypto" ? /^0x[0-9a-fA-F]{40}$/.test(address) : currency === "USD" ? accountNumber && routingNumber : iban.length > 10);
+
+  return (
+    <Modal open={open} onClose={onClose} title="Send money" subtitle="To a bank account or any wallet">
+      <Segmented
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: "bank", label: "To a bank" },
+          { value: "crypto", label: "To a wallet" },
+        ]}
+      />
+      <div className="mt-5 space-y-3">
+        {tab === "bank" && (
+          <div className="grid grid-cols-3 gap-2">
+            {FIAT.map((c) => (
+              <button
+                key={c}
+                onClick={() => setCurrency(c)}
+                className={cx(
+                  "flex items-center justify-center gap-2 rounded-2xl border px-3 py-2.5 text-sm font-medium transition",
+                  currency === c ? "border-violet-400/50 bg-violet-400/10 text-white" : "border-white/[0.08] text-zinc-400 hover:border-white/20",
+                )}
+              >
+                <CurrencyBadge currency={c} size="sm" />
+                {c}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-5">
+          <div className="flex items-center justify-between text-xs text-zinc-500">
+            <span>Amount</span>
+            <button className="rounded-full bg-white/[0.06] px-2.5 py-0.5 hover:text-white" onClick={() => setAmount(available)}>
+              Max {money(available, cur)}
+            </button>
+          </div>
+          <div className="mt-3 flex items-center gap-3">
+            <input
+              className="w-full bg-transparent text-3xl font-semibold tracking-tight text-white outline-none tabular placeholder:text-zinc-700"
+              value={amount}
+              placeholder="0.00"
+              onChange={(e) => setAmount(e.target.value)}
+              inputMode="decimal"
+            />
+            <span className="flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] py-1 pl-1 pr-3 text-sm font-medium">
+              <CurrencyBadge currency={cur} size="sm" />
+              {cur}
+            </span>
+          </div>
+        </div>
+        {tab === "crypto" ? (
+          <>
+            <Field label="Wallet address (Base Sepolia)">
+              <input className={cx(inputClass, "font-mono")} value={address} onChange={(e) => setAddress(e.target.value.trim())} placeholder="0x…" />
+            </Field>
+            <p className="px-1 text-xs text-zinc-500">Only send to a wallet that supports USDC on Base. Amper pays the network fee.</p>
+          </>
+        ) : (
+          <>
+            <Field label="Account holder">
+              <input className={inputClass} value={accountName} onChange={(e) => setAccountName(e.target.value)} />
+            </Field>
+            {currency === "USD" ? (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Account number">
+                  <input className={cx(inputClass, "font-mono")} value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, ""))} />
+                </Field>
+                <Field label="Routing number">
+                  <input className={cx(inputClass, "font-mono")} value={routingNumber} maxLength={9} onChange={(e) => setRoutingNumber(e.target.value.replace(/\D/g, ""))} />
+                </Field>
+              </div>
+            ) : (
+              <Field label={currency === "AED" ? "UAE IBAN" : "IBAN"}>
+                <input
+                  className={cx(inputClass, "font-mono")}
+                  value={iban}
+                  onChange={(e) => setIban(e.target.value.toUpperCase())}
+                  placeholder={currency === "AED" ? "AE07 0331 2345 6789 0123 456" : "DE89 3704 0044 0532 0130 00"}
+                />
+              </Field>
+            )}
+          </>
+        )}
+      </div>
+      <Button
+        variant="accent"
+        className="mt-6 w-full py-3.5"
+        busy={busy}
+        disabled={!ready}
+        onClick={async () => {
+          setBusy(true);
+          const destination =
+            tab === "crypto" ? { address } : currency === "USD" ? { accountName, accountNumber, routingNumber } : { accountName, iban };
+          const ok = await run(
+            () => api(`/api/users/${account.user.id}/withdrawals`, { rail: tab, currency: cur, amount, destination }),
+            tab === "crypto" ? `Sending ${money(amount, cur)}` : `${money(amount, cur)} withdrawal started`,
+          );
+          setBusy(false);
+          if (ok) onClose();
+        }}
+      >
+        Send {Number(amount) > 0 ? money(amount, cur) : ""}
+      </Button>
+    </Modal>
+  );
+}
+
 function PurchaseModal({ open, onClose, account, run }: { open: boolean; onClose: () => void; account: Account; run: Run }) {
   const [merchant, setMerchant] = useState("Blue Bottle Coffee");
   const [amount, setAmount] = useState("12.50");
@@ -1254,21 +1443,14 @@ function SwapVerticalIcon() {
 function CardIcon() {
   return <svg {...icon}><rect x="2" y="5" width="20" height="14" rx="3" /><path d="M2 10h20" /></svg>;
 }
+function ArrowUpIcon() {
+  return <svg {...icon} width={18} height={18}><path d="M12 19V5M6 11l6-6 6 6" /></svg>;
+}
 function ArrowDownIcon() {
   return <svg {...icon} width={18} height={18}><path d="M12 5v14M6 13l6 6 6-6" /></svg>;
 }
 function ArrowRightIcon() {
   return <svg {...icon} width={16} height={16}><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
-}
-function QrIcon() {
-  return (
-    <svg {...icon}>
-      <rect x="3" y="3" width="7" height="7" rx="1.5" />
-      <rect x="14" y="3" width="7" height="7" rx="1.5" />
-      <rect x="3" y="14" width="7" height="7" rx="1.5" />
-      <path d="M14 14h3v3M21 14v.01M14 21h7v-4" />
-    </svg>
-  );
 }
 function ShieldIcon() {
   return <svg {...icon} width={18} height={18}><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z" /><path d="M9 12l2 2 4-4" /></svg>;

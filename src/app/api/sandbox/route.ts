@@ -13,6 +13,8 @@ import { handleEvent } from "@/services/events";
 const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("approve-kyc"), customerId: z.string() }),
   z.object({ action: z.literal("deposit"), customerId: z.string(), currency: z.enum(CURRENCY_CODES), amount: z.string() }),
+  z.object({ action: z.literal("payout-complete"), payoutId: z.string() }),
+  z.object({ action: z.literal("payout-fail"), payoutId: z.string() }),
 ]);
 
 export async function POST(req: Request) {
@@ -22,6 +24,10 @@ export async function POST(req: Request) {
     const db = getDb();
     const id = `sim_${randomUUID()}`;
     switch (input.action) {
+      case "payout-complete":
+        return handleEvent(db, "due", { id, type: "withdrawal.completed", data: { providerRef: input.payoutId } });
+      case "payout-fail":
+        return handleEvent(db, "due", { id, type: "withdrawal.failed", data: { providerRef: input.payoutId, reason: "rejected_by_bank" } });
       case "approve-kyc":
         return handleEvent(db, "due", { id, type: "kyc.approved", data: { customerId: input.customerId } });
       case "deposit": {

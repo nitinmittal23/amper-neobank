@@ -41,4 +41,9 @@ export const mockDue: RampProvider = {
       expiresAt: new Date(Date.now() + 2 * 60_000),
     };
   },
+
+  async createPayout() {
+    // Real Due confirms by webhook later; in sandbox the "Bank confirms" button does it.
+    return { payoutId: `po_${randomUUID()}` };
+  },
 };

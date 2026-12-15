@@ -12,6 +12,14 @@ export interface RampProvider {
     currency: Currency;
   }): Promise<{ providerRef: string; details: Record<string, string> }>;
   getQuote(input: { from: Currency; to: Currency; amount: bigint }): Promise<Quote>;
+  /** Send money from the customer's balance at the provider to an outside bank account. */
+  createPayout(input: {
+    customerId: string;
+    currency: Currency;
+    amount: bigint;
+    destination: Record<string, string>;
+    reference: string;
+  }): Promise<{ payoutId: string }>;
 }
 
 export type Quote = {
@@ -46,4 +54,7 @@ export type NormalizedEvent =
   | { id: string; type: "deposit.crypto.confirmed"; data: { customerId: string; currency: Currency; amount: string; txHash: string; from?: string } }
   | { id: string; type: "card.authorization"; data: { providerCardId: string; authId: string; amountCents: string } }
   | { id: string; type: "card.clearing"; data: { providerCardId: string; authId: string; amountCents: string } }
-  | { id: string; type: "card.reversal"; data: { providerCardId: string; authId: string } };
+  | { id: string; type: "card.reversal"; data: { providerCardId: string; authId: string } }
+  /** `providerRef` is the Due payout id, or the transaction hash for a USDC withdrawal. */
+  | { id: string; type: "withdrawal.completed"; data: { providerRef: string } }
+  | { id: string; type: "withdrawal.failed"; data: { providerRef: string; reason: string } };

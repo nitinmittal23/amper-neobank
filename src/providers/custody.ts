@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { getAddress } from "viem";
+import { encodeFunctionData, erc20Abi, getAddress } from "viem";
+import { baseSepolia } from "viem/chains";
+import { BASE_SEPOLIA_USDC, baseSepoliaClient } from "@/lib/chain";
 import { privy, privyEnabled } from "@/lib/privy-client";
 
 /**
@@ -10,7 +12,17 @@ import { privy, privyEnabled } from "@/lib/privy-client";
 export type CustodyProvider = {
   name: string;
   createDepositWallet(userId: string): Promise<{ walletId: string; address: string }>;
+  /**
+   * Send USDC (minor units, 6 decimals) from a custody wallet on Base Sepolia.
+   * `simulated` means nothing went on chain (local mode), so confirm at once.
+   */
+  sendUsdc(input: { walletId: string; to: string; amount: bigint; reference: string }): Promise<{ txHash: string; simulated: boolean }>;
+  /** USDC actually held on chain at an address (real custody only). */
+  onChainBalance?(address: string): Promise<bigint>;
 };
+
+const transferData = (to: string, amount: bigint) =>
+  encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [getAddress(to), amount] });
 
 /** Privy server wallet with no user owner: controlled by our app secret only. */
 const privyCustody: CustodyProvider = {
@@ -26,6 +38,27 @@ const privyCustody: CustodyProvider = {
       });
     return { walletId: wallet.id, address: getAddress(wallet.address) };
   },
+  async sendUsdc({ walletId, to, amount, reference }) {
+    const res = await privy()
+      .wallets()
+      .ethereum()
+      .sendTransaction(walletId, {
+        caip2: `eip155:${baseSepolia.id}`,
+        params: { transaction: { to: BASE_SEPOLIA_USDC, data: transferData(to, amount) } },
+        // Privy pays the gas, so custody wallets never need ETH.
+        sponsor: true,
+        reference_id: reference,
+      });
+    return { txHash: res.hash, simulated: false };
+  },
+  async onChainBalance(address) {
+    return baseSepoliaClient().readContract({
+      address: BASE_SEPOLIA_USDC,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [getAddress(address)],
+    });
+  },
 };
 
 /** Local mode and tests: a stable fake address. Nobody holds its key, so never send real funds to it. */
@@ -34,6 +67,9 @@ const mockCustody: CustodyProvider = {
   async createDepositWallet(userId) {
     const hex = createHash("sha256").update(`amper-deposit-${userId}`).digest("hex").slice(0, 40);
     return { walletId: `mock-${userId}`, address: getAddress(`0x${hex}`) };
+  },
+  async sendUsdc({ reference }) {
+    return { txHash: `0x${createHash("sha256").update(reference).digest("hex")}`, simulated: true };
   },
 };
 

@@ -146,6 +146,29 @@ export const cardTransactions = pgTable("card_transactions", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Money leaving Amper: to a bank account (fiat) or an external wallet (USDC). */
+export const withdrawals = pgTable(
+  "withdrawals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    /** bank | crypto */
+    rail: text("rail").notNull(),
+    currency: text("currency").notNull(),
+    amount: bigint("amount", { mode: "bigint" }).notNull(),
+    /** Bank details or { address, network }. */
+    destination: jsonb("destination").$type<Record<string, string>>().notNull(),
+    /** pending | completed | failed. The ledger hold is `withdrawal:<id>`. */
+    status: text("status").notNull().default("pending"),
+    /** Due payout id, or the transaction hash for crypto. */
+    providerRef: text("provider_ref").unique(),
+    failureReason: text("failure_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("withdrawals_user_idx").on(t.userId), index("withdrawals_status_idx").on(t.status)],
+);
+
 /** How far the chain watcher has scanned, per network and token. */
 export const chainCursors = pgTable("chain_cursors", {
   id: text("id").primaryKey(),

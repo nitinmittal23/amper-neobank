@@ -15,6 +15,7 @@ import { toMinor, type Currency } from "@/lib/money";
 import type { NormalizedEvent } from "@/providers/types";
 import { cardGroup, clearingLines, holdLegs, normalizeSpendOrder, planSpend } from "./spend";
 import { getUserByCustomerId, openAllAccounts } from "./users";
+import { completeWithdrawal, failWithdrawal } from "./withdrawals";
 
 export type EventResult =
   | { status: "duplicate" }
@@ -139,6 +140,16 @@ async function apply(db: DB, provider: string, event: NormalizedEvent): Promise<
 
     case "card.reversal": {
       await releaseHoldGroup(db, cardGroup(event.data.authId));
+      return { status: "processed" };
+    }
+
+    case "withdrawal.completed": {
+      await completeWithdrawal(db, provider, event.id, event.data.providerRef);
+      return { status: "processed" };
+    }
+
+    case "withdrawal.failed": {
+      await failWithdrawal(db, event.data.providerRef, event.data.reason);
       return { status: "processed" };
     }
   }

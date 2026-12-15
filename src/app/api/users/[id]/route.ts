@@ -7,6 +7,7 @@ import { listActivity } from "@/services/activity";
 import { getBalances } from "@/services/balances";
 import { listCards, listCardTransactions } from "@/services/cards";
 import { getUser, openAllAccounts } from "@/services/users";
+import { listWithdrawals } from "@/services/withdrawals";
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
@@ -23,6 +24,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       cards: await listCards(db, id),
       cardTransactions: await listCardTransactions(db, id),
       activity: await listActivity(db, id),
+      withdrawals: await listWithdrawals(db, id),
     };
   });
 }
