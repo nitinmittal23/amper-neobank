@@ -11,8 +11,7 @@ Do these in order. Each one is free in sandbox. Keep every key out of chat and o
 | 1 | Privy | Login + embedded wallets | [dashboard.privy.io](https://dashboard.privy.io) | `NEXT_PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_SECRET` |
 | 2 | Lithic | Virtual cards | [app.lithic.com/signup](https://app.lithic.com/signup) | `LITHIC_API_KEY` |
 | 3 | Due | AED/USD/EUR accounts, KYC, ramps | [app.due.network/auth/signup](https://app.due.network/auth/signup) | `DUE_API_KEY` |
-| 4 | Transak | Buy crypto with a card | [dashboard.transak.com](https://dashboard.transak.com) | `TRANSAK_API_KEY`, `TRANSAK_API_SECRET` |
-| 5 | Bridge (backup) | USD rails, stablecoin cards | Email support@bridge.xyz | `BRIDGE_API_KEY` |
+| 4 | Bridge (backup) | USD rails, stablecoin cards | Email support@bridge.xyz | `BRIDGE_API_KEY` |
 
 ## 1. Privy
 1. Sign up at dashboard.privy.io and create an app named **Amper**.
@@ -32,10 +31,5 @@ Do these in order. Each one is free in sandbox. Keep every key out of chat and o
 3. Once enabled: sandbox dashboard (platform.sandbox.due.network) → Developers → API keys. Copy the key (starts with `dk_`).
 4. Ask them to confirm that AED and USD pay-ins can be simulated in sandbox. Their docs only show EUR.
 
-## 4. Transak
-1. Sign up at dashboard.transak.com (they ask for a company email; a personal one may need a support message).
-2. Switch the Environment dropdown to **Staging** → Developers → copy **API Key** and **API Secret**.
-3. No KYB needed until production.
-
-## 5. Bridge (backup, optional)
+## 4. Bridge (backup, optional)
 Email support@bridge.xyz asking for a developer sandbox account for a stablecoin neobank prototype (USD/EUR accounts, USDC, cards). Once approved, create a sandbox key under API Keys.
