@@ -3,6 +3,7 @@ import type { Address } from "viem";
 import { getBalances } from "@/services/balances";
 import { issueCard, settlePurchase, simulatePurchase, voidPurchase } from "@/services/cards";
 import { syncUsdcDeposits, type ChainReader } from "@/services/chain";
+import { previewSpend } from "@/services/spend";
 import { handleEvent } from "@/services/events";
 import { createUser, getUser } from "@/services/users";
 import { testDb } from "./helpers";
@@ -121,6 +122,14 @@ describe("card purchases", () => {
     });
     const card = await issueCard(db, user.id);
     const bal = async (c: string) => (await getBalances(db, user.id)).find((b) => b.currency === c)!;
+
+    // The preview shows the same split without locking anything.
+    const order = ["USD", "USDC", "AED", "EUR", "EURC"] as const;
+    const preview = await previewSpend(db, user.id, [...order], 15_000n);
+    expect(preview).toMatchObject({ approved: true, shortCents: 0n, spendableCents: 20_000n });
+    expect(preview.legs.map((l) => [l.currency, l.usdCents])).toEqual([["USD", 10_000n], ["USDC", 5_000n]]);
+    expect((await previewSpend(db, user.id, [...order], 25_000n)).shortCents).toBe(5_000n);
+    expect((await bal("USD")).available).toBe("100.00");
 
     // Default order is USD, then USDC: $150 takes $100 USD + 50 USDC.
     const tx = await simulatePurchase(db, { userId: user.id, cardId: card.id, amountCents: 15_000n, merchant: "Noon" });

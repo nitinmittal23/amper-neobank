@@ -35,18 +35,38 @@ export type SpendLeg = { currency: Currency; amount: bigint; usdCents: bigint };
  * holds re-checks every leg under a lock, so a race can only decline.
  */
 export async function planSpend(db: DB, userId: string, order: Currency[], amountCents: bigint): Promise<SpendLeg[] | null> {
+  const { legs, shortCents } = await walkBalances(db, userId, order, amountCents);
+  return shortCents === 0n ? legs : null;
+}
+
+/**
+ * The same walk, but it also reports what's missing, so the app can show how a
+ * purchase would split before it's made (and by how much it would fall short).
+ */
+export async function previewSpend(db: DB, userId: string, order: Currency[], amountCents: bigint) {
+  const { legs, shortCents } = await walkBalances(db, userId, order, amountCents);
+  let spendableCents = 0n;
+  for (const currency of order) {
+    const { available } = await getBalance(db, userAccount(userId, currency));
+    if (available > 0n) spendableCents += toUsdCents(available, currency);
+  }
+  return { legs, shortCents, spendableCents, approved: shortCents === 0n };
+}
+
+async function walkBalances(db: DB, userId: string, order: Currency[], amountCents: bigint) {
   let remaining = amountCents;
   const legs: SpendLeg[] = [];
   for (const currency of order) {
     if (remaining === 0n) break;
     const { available } = await getBalance(db, userAccount(userId, currency));
     if (available <= 0n) continue;
-    const usdCents = toUsdCents(available, currency) < remaining ? toUsdCents(available, currency) : remaining;
+    const worth = toUsdCents(available, currency);
+    const usdCents = worth < remaining ? worth : remaining;
     if (usdCents === 0n) continue;
     legs.push({ currency, amount: fromUsdCents(usdCents, currency), usdCents });
     remaining -= usdCents;
   }
-  return remaining === 0n ? legs : null;
+  return { legs, shortCents: remaining };
 }
 
 export const cardGroup = (authId: string) => `card-auth:${authId}`;
