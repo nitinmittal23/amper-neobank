@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PRIVY_ENABLED, useAuth, type Auth as AuthState } from "./auth";
 import {
+  ActionButton,
+  BigMoney,
   Button,
   CopyRow,
   CurrencyBadge,
@@ -11,6 +13,7 @@ import {
   Field,
   inputClass,
   Logo,
+  LogoMark,
   Modal,
   money,
   Panel,
@@ -65,7 +68,11 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
+
 type Notify = (message: string, tone?: "success" | "error") => void;
+type Run = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
+type ModalName = "add" | "receive" | "convert" | "purchase";
+type View = "home" | "card" | "activity";
 
 export function Dashboard({ sandbox }: { sandbox: boolean }) {
   const auth = useAuth();
@@ -73,7 +80,8 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
   const [account, setAccount] = useState<Account | null>(null);
   const [version, setVersion] = useState(0);
   const [toast, setToast] = useState<{ message: string; tone: "success" | "error" } | null>(null);
-  const [modal, setModal] = useState<null | "add" | "convert" | "purchase">(null);
+  const [modal, setModal] = useState<null | ModalName>(null);
+  const [view, setView] = useState<View>("home");
 
   useEffect(() => {
     authHeaders = auth.headers;
@@ -113,8 +121,8 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
     return () => clearInterval(t);
   }, [wallet, notify, refresh]);
 
-  const run = useCallback(
-    async (fn: () => Promise<unknown>, done?: string) => {
+  const run: Run = useCallback(
+    async (fn, done) => {
       try {
         await fn();
         if (done) notify(done);
@@ -129,58 +137,94 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
   );
 
   const signedIn = Boolean(userId && account && account.user.id === userId);
+  const loading = !auth.ready || Boolean(userId && !signedIn);
 
+  if (loading) return <Loading />;
+  if (!signedIn) return <SignIn auth={auth} notify={notify} toast={toast} clearToast={() => setToast(null)} />;
+
+  const acct = account!;
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-zinc-200/70 bg-[#f5f5f3]/80 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
+      <header className="sticky top-0 z-40 border-b border-white/[0.05] bg-[#07070a]/70 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
           <Logo />
-          {signedIn && account && (
-            <div className="flex items-center gap-2">
-              {sandbox && (
-                <span className="hidden rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800 sm:inline">Sandbox</span>
-              )}
-              {account.user.walletAddress && (
-                <a
-                  href={`${EXPLORER}/address/${account.user.walletAddress}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hidden rounded-full border border-zinc-200 bg-white px-3 py-1.5 font-mono text-xs text-zinc-600 hover:border-zinc-300 sm:inline"
-                >
-                  {shortAddress(account.user.walletAddress)}
-                </a>
-              )}
-              <Button
-                variant="ghost"
-                onClick={async () => {
-                  await auth.logout();
-                  setAccount(null);
-                }}
+          <nav className="hidden rounded-full border border-white/[0.06] bg-white/[0.03] p-1 md:flex">
+            {(["home", "card", "activity"] as View[]).map((v) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                className={cx(
+                  "rounded-full px-5 py-1.5 text-sm font-medium capitalize transition",
+                  view === v ? "bg-white/10 text-white" : "text-zinc-500 hover:text-white",
+                )}
               >
-                Sign out
-              </Button>
-            </div>
-          )}
+                {v}
+              </button>
+            ))}
+          </nav>
+          <div className="flex items-center gap-2">
+            {sandbox && (
+              <span className="hidden items-center gap-1.5 rounded-full border border-amber-300/20 bg-amber-300/10 px-3 py-1 text-xs font-medium text-amber-200 sm:inline-flex">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                Sandbox
+              </span>
+            )}
+            {acct.user.walletAddress && (
+              <a
+                href={`${EXPLORER}/address/${acct.user.walletAddress}`}
+                target="_blank"
+                rel="noreferrer"
+                className="hidden items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] py-1 pl-1 pr-3 font-mono text-xs text-zinc-300 hover:border-white/20 sm:inline-flex"
+              >
+                <span className="h-5 w-5 rounded-full bg-gradient-to-br from-violet-400 via-fuchsia-400 to-sky-400" />
+                {shortAddress(acct.user.walletAddress)}
+              </a>
+            )}
+            <button
+              title="Sign out"
+              onClick={async () => {
+                await auth.logout();
+                setAccount(null);
+                setView("home");
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.04] text-sm font-semibold text-zinc-200 hover:border-white/20"
+            >
+              {acct.user.name.slice(0, 1).toUpperCase()}
+            </button>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-5 py-8">
-        {!auth.ready || (userId && !signedIn) ? (
-          <Loading />
-        ) : !signedIn ? (
-          <SignIn auth={auth} notify={notify} />
-        ) : (
-          <Home account={account!} sandbox={sandbox} run={run} openModal={setModal} />
-        )}
+      <main className="mx-auto max-w-6xl px-5 pb-28 pt-8 md:pb-12">
+        {view === "home" && <Home account={acct} sandbox={sandbox} run={run} openModal={setModal} goTo={setView} />}
+        {view === "card" && <CardView account={acct} sandbox={sandbox} run={run} openModal={setModal} />}
+        {view === "activity" && <ActivityView account={acct} sandbox={sandbox} run={run} />}
       </main>
 
-      {account && signedIn && (
-        <>
-          <AddMoneyModal open={modal === "add"} onClose={() => setModal(null)} account={account} sandbox={sandbox} run={run} />
-          <ConvertModal open={modal === "convert"} onClose={() => setModal(null)} account={account} run={run} />
-          <PurchaseModal open={modal === "purchase"} onClose={() => setModal(null)} account={account} run={run} />
-        </>
-      )}
+      {/* Bottom tab bar on phones */}
+      <nav className="fixed inset-x-4 bottom-4 z-40 flex justify-around rounded-full border border-white/[0.08] bg-[#111017]/90 p-1.5 backdrop-blur-xl md:hidden">
+        {(["home", "card", "activity"] as View[]).map((v) => (
+          <button
+            key={v}
+            onClick={() => setView(v)}
+            className={cx("flex-1 rounded-full py-2 text-sm font-medium capitalize", view === v ? "bg-white text-zinc-950" : "text-zinc-400")}
+          >
+            {v}
+          </button>
+        ))}
+      </nav>
+
+      <AddMoneyModal
+        key={modal ?? "none"}
+        open={modal === "add" || modal === "receive"}
+        initialTab={modal === "receive" ? "crypto" : "bank"}
+        onClose={() => setModal(null)}
+        account={acct}
+        sandbox={sandbox}
+        run={run}
+      />
+      <ConvertModal open={modal === "convert"} onClose={() => setModal(null)} account={acct} run={run} />
+      <PurchaseModal open={modal === "purchase"} onClose={() => setModal(null)} account={acct} run={run} />
       {toast && <Toast message={toast.message} tone={toast.tone} onDone={() => setToast(null)} />}
     </div>
   );
@@ -188,91 +232,165 @@ export function Dashboard({ sandbox }: { sandbox: boolean }) {
 
 function Loading() {
   return (
-    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 text-zinc-400">
-      <span className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-900" />
-      <p className="text-sm">Loading Amper…</p>
+    <div className="flex min-h-screen flex-col items-center justify-center gap-5">
+      <div className="relative">
+        <div className="absolute inset-0 animate-ping rounded-2xl bg-violet-500/30" />
+        <LogoMark className="relative h-12 w-12" />
+      </div>
+      <p className="text-sm text-zinc-500">Loading your account…</p>
     </div>
   );
 }
 
 /* ---------- Sign in ---------- */
 
-function SignIn({ auth, notify }: { auth: AuthState; notify: Notify }) {
+function SignIn({
+  auth,
+  notify,
+  toast,
+  clearToast,
+}: {
+  auth: AuthState;
+  notify: Notify;
+  toast: { message: string; tone: "success" | "error" } | null;
+  clearToast: () => void;
+}) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
 
   return (
-    <div className="mx-auto grid max-w-5xl items-center gap-10 py-10 lg:grid-cols-2">
-      <div>
-        <p className="text-sm font-medium text-indigo-600">Fiat &amp; crypto in one account</p>
-        <h1 className="mt-3 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
-          Hold dirhams, dollars, euros and stablecoins. Spend them anywhere.
-        </h1>
-        <ul className="mt-8 space-y-3 text-zinc-600">
-          {[
-            "Local bank details in AED, USD and EUR",
-            "Your own wallet for USDC on Base",
-            "Convert between any two balances in seconds",
-            "A virtual card that spends your balance",
-          ].map((t) => (
-            <li key={t} className="flex items-center gap-3">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-900 text-[10px] text-white">✓</span>
-              {t}
-            </li>
-          ))}
-        </ul>
-      </div>
+    <div className="relative min-h-screen overflow-hidden">
+      <div className="pointer-events-none absolute left-1/2 top-[-20rem] h-[40rem] w-[60rem] -translate-x-1/2 rounded-full bg-violet-600/20 blur-[120px]" />
+      <header className="relative mx-auto flex h-20 max-w-6xl items-center justify-between px-5">
+        <Logo />
+        <span className="rounded-full border border-white/10 px-3 py-1 text-xs text-zinc-400">Sandbox preview</span>
+      </header>
 
-      <Panel flush className="p-8">
-        {auth.userId ? (
-          <p className="text-sm text-zinc-500">Opening your account…</p>
-        ) : (
-          <form
-            className="space-y-4"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (auth.login()) return; // Privy opens its own sign-in
-              setBusy(true);
-              try {
-                const user = await api<{ id: string }>("/api/users", { name, email });
-                auth.setLocalUser(user.id);
-              } catch (err) {
-                notify((err as Error).message, "error");
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <div>
-              <h2 className="text-xl font-semibold tracking-tight">Open your account</h2>
-              <p className="mt-1 text-sm text-zinc-500">
-                {PRIVY_ENABLED ? "Sign in with your email. We create your wallet automatically." : "Local mode: no Privy keys set."}
-              </p>
-            </div>
-            {!PRIVY_ENABLED && (
-              <>
-                <Field label="Full name">
-                  <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Layla Haddad" />
-                </Field>
-                <Field label="Email">
-                  <input
-                    className={inputClass}
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                  />
-                </Field>
-              </>
+      <div className="relative mx-auto grid max-w-6xl items-center gap-16 px-5 pb-20 pt-10 lg:grid-cols-[1.1fr_1fr] lg:pt-20">
+        <div className="rise">
+          <span className="inline-flex items-center gap-2 rounded-full border border-violet-400/20 bg-violet-400/10 px-3 py-1 text-xs font-medium text-violet-200">
+            <span className="h-1.5 w-1.5 rounded-full bg-violet-300" /> Fiat and stablecoins, one account
+          </span>
+          <h1 className="mt-6 text-5xl font-semibold leading-[1.05] tracking-[-0.03em] sm:text-6xl">
+            <span className="text-gradient">Money without</span>
+            <br />
+            <span className="bg-gradient-to-r from-violet-300 via-fuchsia-300 to-sky-300 bg-clip-text text-transparent">borders.</span>
+          </h1>
+          <p className="mt-6 max-w-md text-lg leading-relaxed text-zinc-400">
+            Hold dirhams, dollars, euros and USDC side by side. Fund by bank or wallet, convert instantly, and spend anywhere with one card.
+          </p>
+
+          <div className="mt-10 grid max-w-md grid-cols-3 gap-3">
+            {[
+              ["3", "Fiat currencies"],
+              ["2", "Stablecoins"],
+              ["1", "Card for all"],
+            ].map(([n, l]) => (
+              <div key={l} className="glass rounded-2xl p-4">
+                <p className="text-2xl font-semibold tracking-tight">{n}</p>
+                <p className="mt-1 text-xs text-zinc-500">{l}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="rise relative" style={{ animationDelay: "120ms" }}>
+          <div className="relative z-10 mx-auto mb-[-3.5rem] w-[78%] rotate-[-6deg]">
+            <AmperCard last4="4242" name="Your name" />
+          </div>
+          <Panel flush className="relative p-8 pt-20">
+            {auth.userId ? (
+              <p className="text-sm text-zinc-400">Opening your account…</p>
+            ) : (
+              <form
+                className="space-y-4"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (auth.login()) return; // Privy opens its own sign-in
+                  setBusy(true);
+                  try {
+                    const user = await api<{ id: string }>("/api/users", { name, email });
+                    auth.setLocalUser(user.id);
+                  } catch (err) {
+                    notify((err as Error).message, "error");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                <div>
+                  <h2 className="text-2xl font-semibold tracking-tight">Get started</h2>
+                  <p className="mt-1.5 text-sm text-zinc-500">
+                    {PRIVY_ENABLED ? "Sign in with email. Your wallet is created for you." : "Local mode: no Privy keys set."}
+                  </p>
+                </div>
+                {!PRIVY_ENABLED && (
+                  <>
+                    <Field label="Full name">
+                      <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Layla Haddad" />
+                    </Field>
+                    <Field label="Email">
+                      <input
+                        className={inputClass}
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="you@example.com"
+                      />
+                    </Field>
+                  </>
+                )}
+                <Button className="w-full py-3.5" busy={busy} disabled={!PRIVY_ENABLED && (!name || !email)}>
+                  {PRIVY_ENABLED ? "Continue with email" : "Create account"}
+                  <ArrowRightIcon />
+                </Button>
+                <p className="text-center text-xs text-zinc-600">Sandbox prototype. No real money moves.</p>
+              </form>
             )}
-            <Button className="w-full py-3" busy={busy} disabled={!PRIVY_ENABLED && (!name || !email)}>
-              {PRIVY_ENABLED ? "Continue with email" : "Create account"}
-            </Button>
-            <p className="text-center text-xs text-zinc-400">Sandbox prototype. No real money moves.</p>
-          </form>
-        )}
-      </Panel>
+          </Panel>
+        </div>
+      </div>
+      {toast && <Toast message={toast.message} tone={toast.tone} onDone={clearToast} />}
+    </div>
+  );
+}
+
+/* ---------- Card visual ---------- */
+
+function AmperCard({ last4, name, frozen }: { last4: string; name: string; frozen?: boolean }) {
+  const [tilt, setTilt] = useState({ x: 0, y: 0 });
+  return (
+    <div
+      className="[perspective:1200px]"
+      onMouseMove={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setTilt({ x: ((e.clientY - r.top) / r.height - 0.5) * -10, y: ((e.clientX - r.left) / r.width - 0.5) * 14 });
+      }}
+      onMouseLeave={() => setTilt({ x: 0, y: 0 })}
+    >
+      <div
+        className={cx("card-metal relative aspect-[1.586] overflow-hidden rounded-[22px] p-6 text-white transition-transform duration-200 ease-out", frozen && "grayscale")}
+        style={{ transform: `rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)` }}
+      >
+        <div className="flex items-start justify-between">
+          <div className="flex items-center gap-2">
+            <LogoMark className="h-7 w-7" />
+            <span className="text-base font-semibold tracking-tight">Amper</span>
+          </div>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="text-white/70" aria-hidden>
+            <path d="M8.5 7.5a7 7 0 0 1 0 9M12 5a10.5 10.5 0 0 1 0 14M15.5 3a14 14 0 0 1 0 18" strokeLinecap="round" />
+          </svg>
+        </div>
+        <div className="mt-5 h-8 w-11 rounded-md bg-gradient-to-br from-amber-100 via-amber-300 to-amber-600 opacity-90 shadow-inner" />
+        <div className="absolute bottom-6 left-6 right-6 flex items-end justify-between">
+          <div>
+            <p className="font-mono text-[15px] tracking-[0.22em] text-white/90">•••• {last4}</p>
+            <p className="mt-1.5 text-[11px] uppercase tracking-[0.18em] text-white/50">{name}</p>
+          </div>
+          <p className="text-2xl font-black italic tracking-tighter text-white/95">VISA</p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -284,29 +402,38 @@ function Home({
   sandbox,
   run,
   openModal,
+  goTo,
 }: {
   account: Account;
   sandbox: boolean;
-  run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-  openModal: (m: "add" | "convert" | "purchase") => void;
+  run: Run;
+  openModal: (m: ModalName) => void;
+  goTo: (v: View) => void;
 }) {
   const { user, balances } = account;
   const kycApproved = user.kycStatus === "approved";
   const total = balances.reduce((s, b) => s + Number(b.usdValue), 0);
   const firstName = user.name.split(" ")[0];
+  const card = account.cards[0];
 
   return (
     <div className="space-y-6">
       {!kycApproved && (
-        <div className="flex flex-col gap-4 rounded-3xl border border-amber-200 bg-amber-50 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="font-semibold text-amber-950">Verify your identity to open accounts</p>
-            <p className="text-sm text-amber-800">
-              Your KYC provider confirms this by webhook. {sandbox && "In sandbox you can approve it yourself."}
-            </p>
+        <div className="rise glass flex flex-col gap-4 rounded-[24px] border-amber-300/20 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-300/15 text-amber-200">
+              <ShieldIcon />
+            </span>
+            <div>
+              <p className="font-semibold">Verify your identity</p>
+              <p className="text-sm text-zinc-400">
+                Accounts open once your KYC provider confirms you. {sandbox && "In sandbox you can approve it yourself."}
+              </p>
+            </div>
           </div>
           {sandbox && (
             <Button
+              variant="accent"
               onClick={() => run(() => api("/api/sandbox", { action: "approve-kyc", customerId: user.providerCustomerId }), "Identity verified")}
             >
               Approve KYC
@@ -315,177 +442,291 @@ function Home({
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
-          <div className="relative overflow-hidden rounded-3xl bg-zinc-900 p-7 text-white shadow-xl">
-            <div className="pointer-events-none absolute -right-16 -top-24 h-72 w-72 rounded-full bg-indigo-500/30 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-24 left-10 h-56 w-56 rounded-full bg-emerald-400/20 blur-3xl" />
-            <p className="relative text-sm text-zinc-400">Good to see you, {firstName}</p>
-            <p className="relative mt-6 text-sm text-zinc-400">Total balance</p>
-            <p className="relative mt-1 text-4xl font-semibold tracking-tight tabular sm:text-5xl">{money(total, "USD")}</p>
-            <p className="relative mt-1 text-xs text-zinc-500">Across all accounts, at indicative rates</p>
-            <div className="relative mt-7 flex flex-wrap gap-2">
-              <Button variant="light" disabled={!kycApproved} onClick={() => openModal("add")}>
-                <PlusIcon /> Add money
-              </Button>
-              <Button variant="light" disabled={!kycApproved} onClick={() => openModal("convert")}>
-                <SwapIcon /> Convert
-              </Button>
-              {sandbox && account.cards[0] && (
-                <Button variant="light" onClick={() => openModal("purchase")}>
-                  <CardIcon /> Test purchase
-                </Button>
-              )}
-            </div>
-          </div>
-
-          <AccountsGrid title="Currencies" balances={FIAT.map((c) => balances.find((b) => b.currency === c)!).filter(Boolean)} />
-          <AccountsGrid title="Stablecoins" subtitle="Held on Base" balances={CRYPTO.map((c) => balances.find((b) => b.currency === c)!).filter(Boolean)} />
-        </div>
-
-        <div className="space-y-6">
-          <CardPanel account={account} run={run} kycApproved={kycApproved} />
-          <ActivityPanel account={account} sandbox={sandbox} run={run} />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function AccountsGrid({ title, subtitle, balances }: { title: string; subtitle?: string; balances: Balance[] }) {
-  return (
-    <div>
-      <div className="mb-3 flex items-baseline gap-2 px-1">
-        <h2 className="font-semibold tracking-tight">{title}</h2>
-        {subtitle && <span className="text-xs text-zinc-400">{subtitle}</span>}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {balances.map((b) => (
-          <div key={b.currency} className="rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-sm">
-            <div className="flex items-center gap-3">
-              <CurrencyBadge currency={b.currency} />
-              <div className="min-w-0">
-                <p className="text-sm font-medium">{CURRENCY_META[b.currency]?.name ?? b.currency}</p>
-                <p className="text-xs text-zinc-400">{b.currency}</p>
-              </div>
-            </div>
-            <p className="mt-4 text-xl font-semibold tracking-tight tabular">{money(b.available, b.currency)}</p>
-            <p className={cx("mt-0.5 text-xs tabular", Number(b.held) > 0 ? "text-amber-600" : "text-zinc-400")}>
-              {Number(b.held) > 0 ? `${money(b.held, b.currency)} on hold` : "Available"}
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-7">
+          <section className="rise px-1 pt-2">
+            <p className="text-sm text-zinc-500">Good to see you, {firstName}</p>
+            <p className="mt-6 text-xs font-medium uppercase tracking-[0.2em] text-zinc-500">Total balance</p>
+            <p className="mt-2 text-6xl font-semibold tracking-[-0.04em] sm:text-7xl">
+              <BigMoney value={total} />
             </p>
-          </div>
-        ))}
+            <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/[0.04] px-3 py-1 text-xs text-zinc-500">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Across 5 balances in USD, at sandbox rates
+            </p>
+            <div className="mt-8 flex gap-6">
+              <ActionButton primary icon={<PlusIcon />} label="Add money" disabled={!kycApproved} onClick={() => openModal("add")} />
+              <ActionButton icon={<SwapIcon />} label="Convert" disabled={!kycApproved} onClick={() => openModal("convert")} />
+              <ActionButton icon={<QrIcon />} label="Receive" disabled={!kycApproved} onClick={() => openModal("receive")} />
+              <ActionButton
+                icon={<CardIcon />}
+                label={sandbox && card ? "Pay" : "Card"}
+                disabled={!kycApproved}
+                onClick={() => (sandbox && card ? openModal("purchase") : goTo("card"))}
+              />
+            </div>
+          </section>
+
+          <AssetsPanel balances={balances} total={total} />
+        </div>
+
+        <div className="space-y-6 lg:col-span-5">
+          {card ? (
+            <button className="rise block w-full text-left" style={{ animationDelay: "80ms" }} onClick={() => goTo("card")}>
+              <AmperCard last4={card.last4} name={user.name} />
+            </button>
+          ) : (
+            <GetCard account={account} run={run} kycApproved={kycApproved} />
+          )}
+          <Panel flush className="rise pb-2" >
+            <div className="flex items-center justify-between px-6 pt-6">
+              <h2 className="font-semibold tracking-tight">Recent activity</h2>
+              <button onClick={() => goTo("activity")} className="text-xs font-medium text-zinc-500 hover:text-white">
+                See all
+              </button>
+            </div>
+            <Feed account={account} sandbox={sandbox} run={run} limit={5} />
+          </Panel>
+        </div>
       </div>
     </div>
   );
 }
 
-/* ---------- Card ---------- */
+function AssetsPanel({ balances, total }: { balances: Balance[]; total: number }) {
+  const ordered = ALL.map((c) => balances.find((b) => b.currency === c)).filter(Boolean) as Balance[];
+  return (
+    <Panel flush className="rise" >
+      <div className="flex items-center justify-between px-6 pt-6">
+        <h2 className="font-semibold tracking-tight">Assets</h2>
+        <span className="text-xs text-zinc-500">Allocation</span>
+      </div>
+      <div className="mx-6 mt-4 flex h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+        {total > 0 &&
+          ordered.map((b) => (
+            <div
+              key={b.currency}
+              style={{ width: `${(Number(b.usdValue) / total) * 100}%`, background: CURRENCY_META[b.currency]?.color }}
+              className="h-full first:rounded-l-full last:rounded-r-full"
+            />
+          ))}
+      </div>
+      <ul className="mt-3 pb-2">
+        {ordered.map((b) => {
+          const meta = CURRENCY_META[b.currency];
+          const share = total > 0 ? (Number(b.usdValue) / total) * 100 : 0;
+          return (
+            <li key={b.currency} className="flex items-center gap-4 px-6 py-3.5 transition hover:bg-white/[0.02]">
+              <CurrencyBadge currency={b.currency} />
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 text-sm font-medium">
+                  {meta?.name ?? b.currency}
+                  {meta?.network && (
+                    <span className="rounded-full bg-[#0052ff]/15 px-2 py-0.5 text-[10px] font-medium text-blue-300">{meta.network}</span>
+                  )}
+                </p>
+                <p className="text-xs text-zinc-500">
+                  {Number(b.held) > 0 ? <span className="text-amber-300">{money(b.held, b.currency)} on hold</span> : `${share.toFixed(1)}% of total`}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-sm font-medium tabular">{money(b.available, b.currency)}</p>
+                <p className="text-xs text-zinc-500 tabular">≈ {money(b.usdValue, "USD")}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
 
-function CardPanel({
-  account,
-  run,
-  kycApproved,
-}: {
-  account: Account;
-  run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-  kycApproved: boolean;
-}) {
-  const card = account.cards[0];
-  const usdc = account.balances.find((b) => b.currency === "USDC");
+function GetCard({ account, run, kycApproved }: { account: Account; run: Run; kycApproved: boolean }) {
   const [busy, setBusy] = useState(false);
   return (
-    <Panel>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="font-semibold tracking-tight">Card</h2>
-        {card && <span className="text-xs text-zinc-400">{card.provider === "lithic" ? "Lithic sandbox" : "Mock issuer"}</span>}
+    <Panel className="rise relative overflow-hidden text-center">
+      <div className="pointer-events-none absolute -top-20 left-1/2 h-48 w-48 -translate-x-1/2 rounded-full bg-violet-500/30 blur-3xl" />
+      <div className="relative mx-auto w-2/3 opacity-60">
+        <AmperCard last4="0000" name="Reserved for you" />
       </div>
-      {card ? (
-        <>
-          <div className="relative aspect-[1.586] overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-zinc-900 p-5 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
-            <div className="flex items-start justify-between">
-              <span className="text-lg font-semibold">&amp; Amper</span>
-              <span className="rounded-md bg-white/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider">Virtual</span>
-            </div>
-            <div className="absolute bottom-5 left-5 right-5 flex items-end justify-between">
-              <div>
-                <p className="font-mono text-base tracking-[0.2em]">•••• {card.last4}</p>
-                <p className="mt-1 text-[11px] text-white/60">Spends from USDC</p>
-              </div>
-              <p className="text-lg font-bold italic tracking-tight">VISA</p>
-            </div>
-          </div>
-          <p className="mt-3 text-sm text-zinc-500">
-            Available to spend <span className="font-medium text-zinc-900 tabular">{money(usdc?.available ?? "0", "USD")}</span>
-          </p>
-        </>
-      ) : (
-        <div className="rounded-2xl border border-dashed border-zinc-300 p-6 text-center">
-          <p className="text-sm text-zinc-500">A virtual card that spends your USDC balance.</p>
-          <Button
-            className="mt-4"
-            busy={busy}
-            disabled={!kycApproved}
-            onClick={async () => {
-              setBusy(true);
-              await run(() => api(`/api/users/${account.user.id}/cards`, {}), "Card issued");
-              setBusy(false);
-            }}
-          >
-            Get your card
-          </Button>
-        </div>
-      )}
+      <h3 className="relative mt-6 text-lg font-semibold tracking-tight">Your Amper card</h3>
+      <p className="relative mt-1 text-sm text-zinc-500">A virtual Visa that spends your USDC balance anywhere.</p>
+      <Button
+        variant="accent"
+        className="relative mt-5"
+        busy={busy}
+        disabled={!kycApproved}
+        onClick={async () => {
+          setBusy(true);
+          await run(() => api(`/api/users/${account.user.id}/cards`, {}), "Card issued");
+          setBusy(false);
+        }}
+      >
+        Get your card
+      </Button>
     </Panel>
+  );
+}
+
+/* ---------- Card view ---------- */
+
+function CardView({ account, sandbox, run, openModal }: { account: Account; sandbox: boolean; run: Run; openModal: (m: ModalName) => void }) {
+  const card = account.cards[0];
+  const kycApproved = account.user.kycStatus === "approved";
+  if (!card)
+    return (
+      <div className="mx-auto max-w-md">
+        <GetCard account={account} run={run} kycApproved={kycApproved} />
+      </div>
+    );
+  const usdc = account.balances.find((b) => b.currency === "USDC");
+  const spent = account.cardTransactions.filter((t) => t.status === "settled").reduce((s, t) => s + Number(t.amountCents) / 100, 0);
+  const pending = account.cardTransactions.filter((t) => t.status === "pending").reduce((s, t) => s + Number(t.amountCents) / 100, 0);
+  const cardOnly = { ...account, activity: [] };
+
+  return (
+    <div className="grid gap-8 lg:grid-cols-12">
+      <div className="space-y-6 lg:col-span-5">
+        <div className="rise">
+          <AmperCard last4={card.last4} name={account.user.name} />
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          {[
+            ["Available", money(usdc?.available ?? "0", "USD")],
+            ["Pending", money(pending, "USD")],
+            ["Spent", money(spent, "USD")],
+          ].map(([l, v]) => (
+            <div key={l} className="glass rounded-2xl p-4">
+              <p className="text-xs text-zinc-500">{l}</p>
+              <p className="mt-1 text-base font-semibold tracking-tight tabular">{v}</p>
+            </div>
+          ))}
+        </div>
+        <Panel>
+          <dl className="space-y-3 text-sm">
+            {[
+              ["Status", <span key="s" className="inline-flex items-center gap-1.5 capitalize text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />{card.status.toLowerCase()}</span>],
+              ["Type", "Virtual Visa"],
+              ["Spends from", "USDC balance"],
+              ["Issuer", card.provider === "lithic" ? "Lithic sandbox" : "Mock issuer"],
+            ].map(([k, v]) => (
+              <div key={String(k)} className="flex justify-between">
+                <dt className="text-zinc-500">{k}</dt>
+                <dd className="font-medium">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {sandbox && (
+            <Button variant="accent" className="mt-6 w-full py-3" onClick={() => openModal("purchase")}>
+              <CardIcon /> Make a test purchase
+            </Button>
+          )}
+        </Panel>
+      </div>
+      <Panel flush className="pb-2 lg:col-span-7">
+        <h2 className="px-6 pt-6 font-semibold tracking-tight">Card transactions</h2>
+        <Feed account={cardOnly} sandbox={sandbox} run={run} empty="No card purchases yet." />
+      </Panel>
+    </div>
   );
 }
 
 /* ---------- Activity ---------- */
 
-type FeedItem =
-  | { type: "ledger"; at: string; item: ActivityItem }
-  | { type: "card"; at: string; item: CardTx };
+function ActivityView({ account, sandbox, run }: { account: Account; sandbox: boolean; run: Run }) {
+  return (
+    <div className="mx-auto max-w-2xl">
+      <h1 className="mb-6 px-1 text-3xl font-semibold tracking-tight">Activity</h1>
+      <Panel flush className="pb-2">
+        <Feed account={account} sandbox={sandbox} run={run} grouped />
+      </Panel>
+    </div>
+  );
+}
 
-function ActivityPanel({
+type FeedItem = { type: "ledger"; at: string; item: ActivityItem } | { type: "card"; at: string; item: CardTx };
+
+const dayLabel = (iso: string) => {
+  const d = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 864e5);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+};
+
+function Feed({
   account,
   sandbox,
   run,
+  limit = 100,
+  grouped,
+  empty = "No activity yet. Add money to get started.",
 }: {
   account: Account;
   sandbox: boolean;
-  run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
+  run: Run;
+  limit?: number;
+  grouped?: boolean;
+  empty?: string;
 }) {
   const feed = useMemo<FeedItem[]>(() => {
     const ledger: FeedItem[] = account.activity
       .filter((a) => a.kind !== "card.clearing")
       .map((item) => ({ type: "ledger", at: item.createdAt, item }));
     const cards: FeedItem[] = account.cardTransactions.map((item) => ({ type: "card", at: item.createdAt, item }));
-    return [...ledger, ...cards].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 25);
-  }, [account]);
+    return [...ledger, ...cards].sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
+  }, [account, limit]);
 
-  return (
-    <Panel flush className="pb-2">
-      <h2 className="px-6 pt-6 font-semibold tracking-tight">Activity</h2>
-      {feed.length === 0 ? (
-        <p className="px-6 pb-6 pt-3 text-sm text-zinc-500">No activity yet. Add money to get started.</p>
+  if (feed.length === 0)
+    return (
+      <div className="flex flex-col items-center px-6 py-12 text-center">
+        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.04] text-zinc-500">
+          <ClockIcon />
+        </span>
+        <p className="mt-3 text-sm text-zinc-500">{empty}</p>
+      </div>
+    );
+
+  const rows: React.ReactNode[] = [];
+  let lastDay = "";
+  for (const f of feed) {
+    const day = dayLabel(f.at);
+    if (grouped && day !== lastDay) {
+      rows.push(
+        <li key={`d-${day}`} className="px-6 pb-1 pt-5 text-[11px] font-medium uppercase tracking-[0.18em] text-zinc-600">
+          {day}
+        </li>,
+      );
+      lastDay = day;
+    }
+    rows.push(
+      f.type === "ledger" ? (
+        <LedgerRow key={f.item.id} item={f.item} />
       ) : (
-        <ul className="mt-2 divide-y divide-zinc-100">
-          {feed.map((f) =>
-            f.type === "ledger" ? (
-              <LedgerRow key={f.item.id} item={f.item} />
-            ) : (
-              <CardRow key={f.item.id} tx={f.item} account={account} sandbox={sandbox} run={run} />
-            ),
-          )}
-        </ul>
-      )}
-    </Panel>
-  );
+        <CardRow key={f.item.id} tx={f.item} account={account} sandbox={sandbox} run={run} />
+      ),
+    );
+  }
+  return <ul className="mt-2">{rows}</ul>;
 }
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function RowIcon({ tone, children }: { tone: "in" | "swap" | "card"; children: React.ReactNode }) {
+  return (
+    <span
+      className={cx(
+        "flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
+        tone === "in" && "bg-emerald-400/10 text-emerald-300",
+        tone === "swap" && "bg-violet-400/10 text-violet-300",
+        tone === "card" && "bg-white/[0.06] text-zinc-300",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
 
 function LedgerRow({ item }: { item: ActivityItem }) {
   const isConvert = item.kind === "convert";
@@ -493,7 +734,7 @@ function LedgerRow({ item }: { item: ActivityItem }) {
   const inn = item.legs.find((l) => Number(l.amount) > 0);
   const title =
     item.kind === "deposit.fiat.completed"
-      ? "Bank deposit"
+      ? `${inn?.currency ?? ""} bank deposit`
       : item.kind === "deposit.crypto.confirmed"
         ? "USDC received"
         : isConvert
@@ -503,48 +744,35 @@ function LedgerRow({ item }: { item: ActivityItem }) {
     item.kind === "deposit.crypto.confirmed" && item.metadata?.from
       ? `From ${shortAddress(item.metadata.from)}`
       : isConvert && out
-        ? money(out.amount, out.currency)
+        ? `Sold ${money(out.amount, out.currency).replace("−", "")}`
         : when(item.createdAt);
   return (
-    <li className="flex items-center gap-3 px-6 py-3.5">
-      <span
-        className={cx(
-          "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
-          isConvert ? "bg-indigo-50 text-indigo-600" : "bg-emerald-50 text-emerald-600",
-        )}
-      >
-        {isConvert ? <SwapIcon /> : <ArrowDownIcon />}
-      </span>
+    <li className="flex items-center gap-4 px-6 py-3.5 transition hover:bg-white/[0.02]">
+      <RowIcon tone={isConvert ? "swap" : "in"}>{isConvert ? <SwapIcon /> : <ArrowDownIcon />}</RowIcon>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{title}</p>
-        <p className="truncate text-xs text-zinc-400">
+        <p className="truncate text-xs text-zinc-500">
           {sub}
           {item.metadata?.txHash?.startsWith("0x") && item.metadata.txHash.length > 20 && (
             <>
               {" · "}
-              <a className="text-indigo-600 hover:underline" href={`${EXPLORER}/tx/${item.metadata.txHash}`} target="_blank" rel="noreferrer">
-                View tx
+              <a className="text-violet-300 hover:underline" href={`${EXPLORER}/tx/${item.metadata.txHash}`} target="_blank" rel="noreferrer">
+                View on Basescan
               </a>
             </>
           )}
         </p>
       </div>
-      {inn && <p className="text-sm font-medium text-emerald-600 tabular">{money(inn.amount, inn.currency, { sign: true })}</p>}
+      {inn && (
+        <p className={cx("text-sm font-medium tabular", isConvert ? "text-white" : "text-emerald-300")}>
+          {money(inn.amount, inn.currency, { sign: true })}
+        </p>
+      )}
     </li>
   );
 }
 
-function CardRow({
-  tx,
-  account,
-  sandbox,
-  run,
-}: {
-  tx: CardTx;
-  account: Account;
-  sandbox: boolean;
-  run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-}) {
+function CardRow({ tx, account, sandbox, run }: { tx: CardTx; account: Account; sandbox: boolean; run: Run }) {
   const amount = Number(tx.amountCents) / 100;
   const act = (action: "settle" | "void") =>
     run(
@@ -552,16 +780,16 @@ function CardRow({
       action === "settle" ? "Purchase settled" : "Purchase cancelled",
     );
   return (
-    <li className="px-6 py-3.5">
-      <div className="flex items-center gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-600">
-          <CardIcon />
-        </span>
+    <li className="px-6 py-3.5 transition hover:bg-white/[0.02]">
+      <div className="flex items-center gap-4">
+        <RowIcon tone="card">
+          <span className="text-sm font-semibold">{tx.merchant.slice(0, 1).toUpperCase()}</span>
+        </RowIcon>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{tx.merchant}</p>
-          <p className="text-xs text-zinc-400">
-            {tx.status === "pending" && <span className="text-amber-600">Pending · </span>}
-            {tx.status === "declined" && <span className="text-red-600">Declined ({(tx.declineReason ?? "").replaceAll("_", " ")}) · </span>}
+          <p className="text-xs text-zinc-500">
+            {tx.status === "pending" && <span className="text-amber-300">Pending · </span>}
+            {tx.status === "declined" && <span className="text-red-300">Declined, {(tx.declineReason ?? "").replaceAll("_", " ").toLowerCase()} · </span>}
             {tx.status === "voided" && <span>Cancelled · </span>}
             {when(tx.createdAt)}
           </p>
@@ -569,18 +797,18 @@ function CardRow({
         <p
           className={cx(
             "text-sm font-medium tabular",
-            tx.status === "declined" || tx.status === "voided" ? "text-zinc-400 line-through" : "text-zinc-900",
+            tx.status === "declined" || tx.status === "voided" ? "text-zinc-600 line-through" : "text-white",
           )}
         >
           {money(-amount, "USD")}
         </p>
       </div>
       {sandbox && tx.status === "pending" && (
-        <div className="mt-2 flex gap-2 pl-12">
-          <button className="rounded-lg bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-800" onClick={() => act("settle")}>
+        <div className="mt-2.5 flex gap-2 pl-14">
+          <button className="rounded-full bg-white px-3 py-1 text-xs font-medium text-zinc-950 hover:bg-zinc-200" onClick={() => act("settle")}>
             Merchant settles
           </button>
-          <button className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium hover:bg-zinc-50" onClick={() => act("void")}>
+          <button className="rounded-full border border-white/10 px-3 py-1 text-xs font-medium text-zinc-300 hover:bg-white/[0.06]" onClick={() => act("void")}>
             Merchant cancels
           </button>
         </div>
@@ -593,18 +821,20 @@ function CardRow({
 
 function AddMoneyModal({
   open,
+  initialTab,
   onClose,
   account,
   sandbox,
   run,
 }: {
   open: boolean;
+  initialTab: "bank" | "crypto";
   onClose: () => void;
   account: Account;
   sandbox: boolean;
-  run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
+  run: Run;
 }) {
-  const [tab, setTab] = useState<"bank" | "crypto">("bank");
+  const [tab, setTab] = useState<"bank" | "crypto">(initialTab);
   const [currency, setCurrency] = useState<(typeof FIAT)[number]>("AED");
   const [amount, setAmount] = useState("500");
   const [busy, setBusy] = useState(false);
@@ -612,7 +842,7 @@ function AddMoneyModal({
   const wallet = account.user.walletAddress;
 
   return (
-    <Modal open={open} onClose={onClose} title="Add money" subtitle="By bank transfer or from any crypto wallet">
+    <Modal open={open} onClose={onClose} title={tab === "bank" ? "Add money" : "Receive crypto"} subtitle="By bank transfer or from any crypto wallet">
       <Segmented
         value={tab}
         onChange={setTab}
@@ -624,24 +854,25 @@ function AddMoneyModal({
 
       {tab === "bank" ? (
         <div className="mt-5">
-          <div className="flex gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {FIAT.map((c) => (
               <button
                 key={c}
                 onClick={() => setCurrency(c)}
                 className={cx(
-                  "flex flex-1 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition",
-                  currency === c ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 hover:border-zinc-300",
+                  "flex items-center justify-center gap-2 rounded-2xl border px-3 py-2.5 text-sm font-medium transition",
+                  currency === c ? "border-violet-400/50 bg-violet-400/10 text-white" : "border-white/[0.08] text-zinc-400 hover:border-white/20",
                 )}
               >
+                <CurrencyBadge currency={c} size="sm" />
                 {c}
               </button>
             ))}
           </div>
 
           {details ? (
-            <div className="mt-4 rounded-2xl bg-zinc-50 px-4 py-1">
-              <div className="divide-y divide-zinc-200/70">
+            <div className="mt-4 rounded-2xl border border-white/[0.06] bg-white/[0.03] px-4 py-1">
+              <div className="divide-y divide-white/[0.06]">
                 {Object.entries(details.details)
                   .filter(([k]) => k !== "note")
                   .map(([k, v]) => (
@@ -653,7 +884,7 @@ function AddMoneyModal({
           ) : (
             <Button
               variant="secondary"
-              className="mt-4 w-full"
+              className="mt-4 w-full py-3"
               busy={busy}
               onClick={async () => {
                 setBusy(true);
@@ -666,9 +897,9 @@ function AddMoneyModal({
           )}
 
           {sandbox && details && (
-            <div className="mt-5 rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-4">
-              <p className="text-xs font-medium text-amber-800">Sandbox: pretend a transfer arrived</p>
-              <div className="mt-2 flex gap-2">
+            <div className="mt-4 rounded-2xl border border-dashed border-amber-300/25 bg-amber-300/[0.04] p-4">
+              <p className="text-xs font-medium text-amber-200">Sandbox: pretend a transfer arrived</p>
+              <div className="mt-3 flex gap-2">
                 <input className={inputClass} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
                 <Button
                   busy={busy}
@@ -692,22 +923,33 @@ function AddMoneyModal({
         <div className="mt-5">
           {wallet ? (
             <>
-              <div className="rounded-2xl bg-zinc-50 px-4 py-1">
-                <div className="divide-y divide-zinc-200/70">
-                  <CopyRow label="Your USDC address" value={wallet} />
-                  <CopyRow label="Network" value="Base Sepolia (testnet)" mono={false} />
+              <div className="flex items-center gap-4 rounded-2xl border border-white/[0.06] bg-gradient-to-br from-[#0052ff]/15 to-transparent p-4">
+                <CurrencyBadge currency="USDC" />
+                <div>
+                  <p className="text-sm font-medium">USDC on Base Sepolia</p>
+                  <p className="text-xs text-zinc-500">Credited after 2 confirmations, about 4 seconds</p>
                 </div>
               </div>
-              <ol className="mt-4 space-y-2 text-sm text-zinc-600">
-                <li>
-                  1. Send USDC on Base Sepolia from any wallet, or get free test USDC from{" "}
-                  <a className="text-indigo-600 hover:underline" href="https://faucet.circle.com/" target="_blank" rel="noreferrer">
-                    Circle&apos;s faucet
-                  </a>
-                  .
-                </li>
-                <li>2. We credit your balance after 2 block confirmations, usually within 10 seconds.</li>
-                <li>3. Only send USDC on Base. Other tokens or networks won&apos;t be credited.</li>
+              <div className="mt-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] px-4 py-1">
+                <CopyRow label="Your deposit address" value={wallet} />
+              </div>
+              <ol className="mt-5 space-y-3 text-sm text-zinc-400">
+                {[
+                  <>
+                    Send USDC on Base Sepolia from any wallet, or get free test USDC from{" "}
+                    <a className="text-violet-300 hover:underline" href="https://faucet.circle.com/" target="_blank" rel="noreferrer">
+                      Circle&apos;s faucet
+                    </a>
+                    .
+                  </>,
+                  <>Amper watches the chain and credits your balance automatically.</>,
+                  <>Only send USDC on Base. Other tokens or networks won&apos;t be credited.</>,
+                ].map((t, i) => (
+                  <li key={i} className="flex gap-3">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[11px] text-zinc-300">{i + 1}</span>
+                    <span>{t}</span>
+                  </li>
+                ))}
               </ol>
             </>
           ) : (
@@ -727,17 +969,7 @@ function labelFor(key: string) {
   );
 }
 
-function ConvertModal({
-  open,
-  onClose,
-  account,
-  run,
-}: {
-  open: boolean;
-  onClose: () => void;
-  account: Account;
-  run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-}) {
+function ConvertModal({ open, onClose, account, run }: { open: boolean; onClose: () => void; account: Account; run: Run }) {
   const [from, setFrom] = useState("AED");
   const [to, setTo] = useState("USDC");
   const [amount, setAmount] = useState("100");
@@ -764,17 +996,17 @@ function ConvertModal({
 
   return (
     <Modal open={open} onClose={onClose} title="Convert" subtitle="Between currencies and stablecoins">
-      <div className="space-y-2">
-        <div className="rounded-2xl border border-zinc-200 p-4">
+      <div className="space-y-1.5">
+        <div className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-5">
           <div className="flex items-center justify-between text-xs text-zinc-500">
             <span>You pay</span>
-            <button className="hover:text-zinc-900" onClick={() => setAmount(available)}>
-              Available {money(available, from)}
+            <button className="rounded-full bg-white/[0.06] px-2.5 py-0.5 hover:text-white" onClick={() => setAmount(available)}>
+              Max {money(available, from)}
             </button>
           </div>
-          <div className="mt-2 flex items-center gap-3">
+          <div className="mt-3 flex items-center gap-3">
             <input
-              className="w-full bg-transparent text-2xl font-semibold tracking-tight outline-none tabular"
+              className="w-full bg-transparent text-3xl font-semibold tracking-tight text-white outline-none tabular"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               inputMode="decimal"
@@ -782,33 +1014,35 @@ function ConvertModal({
             <CurrencySelect value={from} onChange={setFrom} />
           </div>
         </div>
-        <div className="flex justify-center">
+        <div className="relative z-10 flex justify-center">
           <button
-            className="-my-4 z-10 rounded-full border border-zinc-200 bg-white p-2 text-zinc-500 shadow-sm hover:text-zinc-900"
+            className="-my-5 rounded-2xl border-4 border-[#111017] bg-[#1d1b26] p-2.5 text-zinc-300 transition hover:rotate-180 hover:text-white"
             onClick={() => {
               setFrom(to);
               setTo(from);
             }}
             aria-label="Swap"
           >
-            <SwapIcon />
+            <SwapVerticalIcon />
           </button>
         </div>
-        <div className="rounded-2xl bg-zinc-50 p-4">
-          <p className="text-xs text-zinc-500">You get</p>
-          <div className="mt-2 flex items-center gap-3">
-            <p className="w-full text-2xl font-semibold tracking-tight text-zinc-900 tabular">
+        <div className="rounded-3xl bg-white/[0.05] p-5">
+          <p className="text-xs text-zinc-500">You receive</p>
+          <div className="mt-3 flex items-center gap-3">
+            <p className="w-full text-3xl font-semibold tracking-tight text-white tabular">
               {from === to ? "—" : liveQuote ? Number(liveQuote.amountOut).toLocaleString("en-US", { maximumFractionDigits: 2 }) : "…"}
             </p>
             <CurrencySelect value={to} onChange={setTo} />
           </div>
         </div>
       </div>
-      <p className="mt-3 text-center text-xs text-zinc-500">
-        {liveQuote && from !== to ? `1 ${from} = ${Number(liveQuote.rate).toFixed(4)} ${to} · sandbox rate` : " "}
-      </p>
+      <div className="mt-4 flex items-center justify-between rounded-2xl border border-white/[0.06] px-4 py-3 text-xs">
+        <span className="text-zinc-500">Rate</span>
+        <span className="text-zinc-300 tabular">{liveQuote && from !== to ? `1 ${from} = ${Number(liveQuote.rate).toFixed(4)} ${to}` : "—"}</span>
+      </div>
       <Button
-        className="mt-4 w-full py-3"
+        variant="accent"
+        className="mt-4 w-full py-3.5"
         busy={busy}
         disabled={from === to || !(Number(amount) > 0)}
         onClick={async () => {
@@ -829,54 +1063,59 @@ function ConvertModal({
 
 function CurrencySelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <div className="relative shrink-0">
+    <div className="relative flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] py-1 pl-1 pr-8 hover:border-white/20">
+      <CurrencyBadge currency={value} size="sm" />
+      <span className="text-sm font-medium">{value}</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="appearance-none rounded-full border border-zinc-200 bg-white py-1.5 pl-3 pr-8 text-sm font-medium outline-none hover:border-zinc-300"
+        className="absolute inset-0 cursor-pointer opacity-0"
+        aria-label="Currency"
       >
         {ALL.map((c) => (
           <option key={c}>{c}</option>
         ))}
       </select>
-      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400">▾</span>
+      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-zinc-400">▼</span>
     </div>
   );
 }
 
-function PurchaseModal({
-  open,
-  onClose,
-  account,
-  run,
-}: {
-  open: boolean;
-  onClose: () => void;
-  account: Account;
-  run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-}) {
+function PurchaseModal({ open, onClose, account, run }: { open: boolean; onClose: () => void; account: Account; run: Run }) {
   const [merchant, setMerchant] = useState("Blue Bottle Coffee");
   const [amount, setAmount] = useState("12.50");
   const [busy, setBusy] = useState(false);
   const card = account.cards[0];
+  if (!card) return null;
   return (
-    <Modal open={open} onClose={onClose} title="Test purchase" subtitle={`Sandbox card purchase on •••• ${card?.last4 ?? ""}`}>
-      <div className="space-y-3">
+    <Modal open={open} onClose={onClose} title="Test purchase" subtitle={`Sandbox purchase on card •••• ${card.last4}`}>
+      <div className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-5 text-center">
+        <p className="text-xs text-zinc-500">Amount</p>
+        <div className="mt-1 flex items-center justify-center text-4xl font-semibold tracking-tight">
+          <span className="text-zinc-500">$</span>
+          <input
+            className="w-40 bg-transparent text-center text-white outline-none tabular"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            inputMode="decimal"
+            aria-label="Amount in USD"
+          />
+        </div>
+      </div>
+      <div className="mt-4 space-y-3">
         <Field label="Merchant">
           <input className={inputClass} value={merchant} maxLength={25} onChange={(e) => setMerchant(e.target.value)} />
-        </Field>
-        <Field label="Amount (USD)">
-          <input className={inputClass} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
         </Field>
         <div className="flex flex-wrap gap-2">
           {[
             ["Careem", "18.00"],
             ["Noon", "64.90"],
             ["Spotify", "11.99"],
+            ["Emirates", "940.00"],
           ].map(([m, a]) => (
             <button
               key={m}
-              className="rounded-full border border-zinc-200 px-3 py-1 text-xs hover:border-zinc-300"
+              className="rounded-full border border-white/10 px-3 py-1.5 text-xs text-zinc-300 hover:border-white/25 hover:text-white"
               onClick={() => {
                 setMerchant(m);
                 setAmount(a);
@@ -888,7 +1127,8 @@ function PurchaseModal({
         </div>
       </div>
       <Button
-        className="mt-5 w-full py-3"
+        variant="accent"
+        className="mt-6 w-full py-3.5"
         busy={busy}
         onClick={async () => {
           setBusy(true);
@@ -896,7 +1136,7 @@ function PurchaseModal({
           const ok = await run(async () => {
             const tx = await api<CardTx>(`/api/users/${account.user.id}/purchases`, { cardId: card.id, merchant, amount });
             status = tx.status;
-            if (tx.status === "declined") throw new Error(`Declined: ${(tx.declineReason ?? "").replaceAll("_", " ")}`);
+            if (tx.status === "declined") throw new Error(`Declined: ${(tx.declineReason ?? "").replaceAll("_", " ").toLowerCase()}`);
           }, "Purchase approved, funds on hold");
           setBusy(false);
           if (ok || status === "declined") onClose();
@@ -910,32 +1150,39 @@ function PurchaseModal({
 
 /* ---------- Icons ---------- */
 
+const icon = { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+
 function PlusIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-      <path d="M12 5v14M5 12h14" />
-    </svg>
-  );
+  return <svg {...icon}><path d="M12 5v14M5 12h14" /></svg>;
 }
 function SwapIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" />
-    </svg>
-  );
+  return <svg {...icon} width={18} height={18}><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" /></svg>;
+}
+function SwapVerticalIcon() {
+  return <svg {...icon} width={18} height={18}><path d="M8 3v18M4 7l4-4 4 4M16 21V3M20 17l-4 4-4-4" /></svg>;
 }
 function CardIcon() {
+  return <svg {...icon}><rect x="2" y="5" width="20" height="14" rx="3" /><path d="M2 10h20" /></svg>;
+}
+function ArrowDownIcon() {
+  return <svg {...icon} width={18} height={18}><path d="M12 5v14M6 13l6 6 6-6" /></svg>;
+}
+function ArrowRightIcon() {
+  return <svg {...icon} width={16} height={16}><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
+}
+function QrIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <rect x="2" y="5" width="20" height="14" rx="3" />
-      <path d="M2 10h20" />
+    <svg {...icon}>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <path d="M14 14h3v3M21 14v.01M14 21h7v-4" />
     </svg>
   );
 }
-function ArrowDownIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 5v14M6 13l6 6 6-6" />
-    </svg>
-  );
+function ShieldIcon() {
+  return <svg {...icon} width={18} height={18}><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z" /><path d="M9 12l2 2 4-4" /></svg>;
+}
+function ClockIcon() {
+  return <svg {...icon}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
 }

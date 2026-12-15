@@ -14,7 +14,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       appId={PRIVY_APP_ID}
       config={{
         loginMethods: ["email"],
-        appearance: { theme: "light", accentColor: "#18181b" },
+        appearance: { theme: "dark", accentColor: "#8b5cf6" },
         defaultChain: baseSepolia,
         supportedChains: [baseSepolia],
         embeddedWallets: { ethereum: { createOnLogin: "users-without-wallets" } },
