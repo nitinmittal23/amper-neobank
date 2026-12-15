@@ -1,0 +1,22 @@
+import { eq } from "drizzle-orm";
+import { getDb } from "@/db/client";
+import { depositInstructions } from "@/db/schema";
+import { handle } from "@/lib/http";
+import { getBalances } from "@/services/balances";
+import { listCards } from "@/services/cards";
+import { getUser } from "@/services/users";
+
+export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  return handle(async () => {
+    const { id } = await ctx.params;
+    const db = getDb();
+    const user = await getUser(db, id);
+    if (!user) throw new Error("User not found");
+    return {
+      user,
+      balances: await getBalances(db, id),
+      depositInstructions: await db.select().from(depositInstructions).where(eq(depositInstructions.userId, id)),
+      cards: await listCards(db, id),
+    };
+  });
+}

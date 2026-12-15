@@ -1,36 +1,74 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Amper
 
-## Getting Started
+Fiat & crypto in one account. A sandbox prototype of a hybrid neobank: users hold AED, USD and EUR alongside USDC and EURC, fund by bank transfer or onchain deposit, convert between them, and spend with a card.
 
-First, run the development server:
+> Sandbox only. No real money moves. Provider calls are mocked until sandbox keys are added.
+
+## Stack
+
+| Layer | Now | Next |
+| --- | --- | --- |
+| Web app + API | Next.js (App Router), TypeScript, Tailwind | |
+| Database + ledger | Postgres, Drizzle ORM, double-entry ledger in `src/lib/ledger.ts` | |
+| Bank accounts, KYC, ramps | Mock Due (`src/providers/mock/due.ts`) | Due sandbox API |
+| Cards | Mock Lithic (`src/providers/mock/lithic.ts`) | Lithic sandbox API |
+| Login + wallets | Email form | Privy embedded wallets |
+
+## Run it locally
+
+Requires Node 22+ and Docker (or any Postgres 16+).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local
+npm run db:up        # Postgres in Docker on :5432
+npm run db:migrate
+npm run dev          # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Then open an account, approve KYC (sandbox button), get AED details, simulate a deposit, convert to USDC, issue a card and simulate a purchase.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm test             # ledger + flow tests on in-memory Postgres (PGlite)
+npm run typecheck
+npm run lint
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## How money moves
 
-## Learn More
+Every balance lives in the ledger. Providers only move money and report back by webhook.
 
-To learn more about Next.js, take a look at the following resources:
+- **Double-entry.** Each journal entry's postings sum to zero per currency. User accounts can never go negative.
+- **Holds.** Conversions and card authorizations reserve funds first, then settle (possibly for less) or release.
+- **Idempotency.** Entries are keyed by provider event id; webhooks are stored in `provider_events` with a unique `(provider, event_id)`, so replays never double-credit.
+- **Minor units.** Amounts are integers: 2 decimals for fiat, 6 for stablecoins. FX rates are integers scaled by 1e8.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Flow | Ledger effect |
+| --- | --- |
+| Bank deposit (`deposit.fiat.completed`) | `system:due:clearing` → `user:<id>:<fiat>` |
+| Crypto deposit (`deposit.crypto.confirmed`) | `system:chain:clearing` → `user:<id>:USDC` |
+| Convert | Hold source, then user → `system:fx:<from>`, `system:fx:<to>` → user |
+| Card authorization | Hold on `user:<id>:USDC` (USD cents × 10⁴) or decline |
+| Card clearing | Settle hold: user → `system:card:settlement:USDC` |
+| Card reversal | Release hold |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Code map
 
-## Deploy on Vercel
+```
+src/lib/ledger.ts          postEntry, placeHold, settleHold, releaseHold, getBalance
+src/lib/money.ts           currencies, minor-unit parsing, conversion math
+src/db/schema.ts           tables (users, ledger, holds, provider_events, cards, ...)
+src/providers/             provider interfaces + mocks; real adapters go here
+src/services/              onboarding, webhook event handling, convert, cards
+src/app/api/               REST routes, /api/sandbox simulators, /api/webhooks/[provider]
+src/app/dashboard.tsx      the single-page UI
+tests/                     vitest suites
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Secrets
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Never commit keys or paste them into chat. Locally they go in `.env.local` (git-ignored). For Claude sessions, add them as environment variables in the project's cloud environment. See `.env.example` for names.
+
+## Not production
+
+No real auth yet (the user id is kept in the browser), mock FX rates, mock provider data, and no licensing. See the stack research doc for the path to production.
