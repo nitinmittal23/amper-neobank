@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PRIVY_ENABLED, useAuth, type Auth as AuthState } from "./auth";
+import { AmperCard, CardFinishPicker } from "./amper-card";
 import {
   ActionButton,
   BigMoney,
@@ -397,43 +398,6 @@ function SignIn({
 
 /* ---------- Card visual ---------- */
 
-function AmperCard({ last4, name, frozen }: { last4: string; name: string; frozen?: boolean }) {
-  const [tilt, setTilt] = useState({ x: 0, y: 0 });
-  return (
-    <div
-      className="[perspective:1200px]"
-      onMouseMove={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        setTilt({ x: ((e.clientY - r.top) / r.height - 0.5) * -10, y: ((e.clientX - r.left) / r.width - 0.5) * 14 });
-      }}
-      onMouseLeave={() => setTilt({ x: 0, y: 0 })}
-    >
-      <div
-        className={cx("card-metal relative aspect-[1.586] overflow-hidden rounded-[22px] p-6 text-white transition-transform duration-200 ease-out", frozen && "grayscale")}
-        style={{ transform: `rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)` }}
-      >
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-2">
-            <LogoMark className="h-7 w-7" />
-            <span className="text-base font-semibold tracking-tight">Amper</span>
-          </div>
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="text-white/70" aria-hidden>
-            <path d="M8.5 7.5a7 7 0 0 1 0 9M12 5a10.5 10.5 0 0 1 0 14M15.5 3a14 14 0 0 1 0 18" strokeLinecap="round" />
-          </svg>
-        </div>
-        <div className="mt-5 h-8 w-11 rounded-md bg-gradient-to-br from-amber-100 via-amber-300 to-amber-600 opacity-90 shadow-inner" />
-        <div className="absolute bottom-6 left-6 right-6 flex items-end justify-between">
-          <div>
-            <p className="font-mono text-[15px] tracking-[0.22em] text-white/90">•••• {last4}</p>
-            <p className="mt-1.5 text-[11px] uppercase tracking-[0.18em] text-white/50">{name}</p>
-          </div>
-          <p className="text-2xl font-black italic tracking-tighter text-white/95">VISA</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /* ---------- Home ---------- */
 
 function Home({
@@ -699,8 +663,9 @@ function CardView({ account, sandbox, run, openModal }: { account: Account; sand
   return (
     <div className="grid gap-8 lg:grid-cols-12">
       <div className="space-y-6 lg:col-span-5">
-        <div className="rise">
+        <div className="rise space-y-4">
           <AmperCard last4={card.last4} name={account.user.name} />
+          <CardFinishPicker />
         </div>
         <div className="grid grid-cols-3 gap-3">
           {[
